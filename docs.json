@@ -41,13 +41,21 @@
     "links": [
       {
         "label": "Support",
-        "href": "mailto:support@mintlify.com"
+        "href": "mailto:info@apich.org"
+      },
+      {
+        "href": "mailto:security@apich.org",
+        "label": "Security"
+      },
+      {
+        "href": "mailto:admin@apich.org",
+        "label": "Administration"
       }
     ],
     "primary": {
       "type": "button",
-      "label": "Dashboard",
-      "href": "https://app.mintlify.com"
+      "label": "Homepage",
+      "href": "https://apich.org"
     }
   },
   "contextual": {
@@ -69,5 +77,8 @@
       "linkedin": "https://linkedin.com/company/mintlify"
     }
   },
-  "description": "Explore project documentation, technical specs, and guides for Apich Organization."
+  "description": "Explore project documentation, technical specs, and guides for Apich Organization.",
+  "background": {
+    "decoration": "gradient"
+  }
 }
