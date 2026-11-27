@@ -163,5 +163,11 @@
   "description": "Explore project documentation, technical specs, and guides for Apich Organization.",
   "background": {
     "decoration": "gradient"
+  },
+  "styling": {
+    "latex": true
+  },
+  "metadata": {
+    "timestamp": true
   }
 }
