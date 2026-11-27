@@ -72,10 +72,93 @@
   },
   "footer": {
     "socials": {
-      "x": "https://x.com/mintlify",
-      "github": "https://github.com/mintlify",
-      "linkedin": "https://linkedin.com/company/mintlify"
-    }
+      "github": "https://github.com/apich-organization",
+      "discord": "https://discord.gg/D5e2czMTT9",
+      "hacker-news": "https://news.ycombinator.com/user?id=apich",
+      "website": "https://apich.org/",
+      "bluesky": "https://bsky.app/profile/apich-organization.bsky.social"
+    },
+    "links": [
+      {
+        "header": "Projects",
+        "items": [
+          {
+            "label": "dtact",
+            "href": "https://apich.org/projects/dtact"
+          },
+          {
+            "label": "ensia",
+            "href": "https://apich.org/projects/ensia"
+          },
+          {
+            "label": "bincode-next",
+            "href": "https://apich.org/projects/bincode"
+          },
+          {
+            "label": "rssn",
+            "href": "https://apich.org/projects/rssn"
+          },
+          {
+            "label": "cargo-slide",
+            "href": "https://apich.org/projects/cargo-slide"
+          },
+          {
+            "label": "virtue",
+            "href": "https://apich.org/projects/virtue"
+          },
+          {
+            "label": "aevia",
+            "href": "https://apich.org/projects/aevia"
+          }
+        ]
+      },
+      {
+        "header": "Organization",
+        "items": [
+          {
+            "label": "Research team",
+            "href": "https://apich.org/research"
+          },
+          {
+            "label": "Security team",
+            "href": "https://apich.org/security"
+          },
+          {
+            "label": "Blog",
+            "href": "https://apich.org/blog"
+          },
+          {
+            "label": "Sponsorship",
+            "href": "https://apich.org/sponsor"
+          },
+          {
+            "label": "Contact",
+            "href": "https://apich.org/contact"
+          }
+        ]
+      },
+      {
+        "header": "Elsewhere",
+        "items": [
+          {
+            "label": "Open Collective",
+            "href": "https://opencollective.com/apich-organization"
+          },
+          {
+            "label": "Status",
+            "href": "https://status.apich.org/"
+          },
+          {
+            "label": "Zulip chat",
+            "href": "https://apich.zulipchat.com/"
+          },
+          {
+            "label": "RSS feed",
+            "href": "https://apich.org/blog/feed.xml"
+          }
+        ]
+      }
+    ]
   },
   "description": "Explore project documentation, technical specs, and guides for Apich Organization.",
   "background": {
