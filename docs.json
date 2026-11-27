@@ -169,5 +169,16 @@
   },
   "metadata": {
     "timestamp": true
+  },
+  "seo": {
+    "organization": {
+      "name": "Apich Organization",
+      "sameAs": [
+        "https://github.com/Apich-Organization",
+        "https://bsky.app/profile/apich-organization.bsky.social"
+      ]
+    },
+    "indexing": "all",
+    "trailingSlash": true
   }
 }
