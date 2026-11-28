@@ -46,14 +46,6 @@
       {
         "label": "Support",
         "href": "mailto:info@apich.org"
-      },
-      {
-        "href": "mailto:security@apich.org",
-        "label": "Security"
-      },
-      {
-        "href": "mailto:admin@apich.org",
-        "label": "Administration"
       }
     ],
     "primary": {
