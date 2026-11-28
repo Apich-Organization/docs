@@ -8,8 +8,8 @@
     "dark": "#15803D"
   },
   "favicon": {
-    "light": "/images/logo.png",
-    "dark": "/images/logo.png"
+    "light": "/images/logo-wide-web.png",
+    "dark": "/images/logo-wide-web.png"
   },
   "navigation": {
     "pages": [
