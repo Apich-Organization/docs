@@ -38,7 +38,7 @@
   },
   "logo": {
     "light": "/images/logo.png",
-    "dark": "/images/logo.png",
+    "dark": "/images/logo-wide-web.png",
     "href": "https://apich.org/"
   },
   "navbar": {
