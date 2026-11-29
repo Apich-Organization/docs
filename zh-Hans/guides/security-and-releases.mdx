@@ -1,0 +1,32 @@
+---
+title: "安全策略与发布标准"
+description: "Apich Organization 的协调漏洞披露流程、PGP 公钥、双用途审查与 MSRV/维护标准。"
+---
+
+Apich Organization 维护列表中的每个项目在发布前都会对照公开的安全与工程基线进行检查。权威安全策略原文请访问 [apich.org/security](https://apich.org/security/)。
+
+<Warning>
+  **请勿为安全漏洞创建公开的 GitHub Issue。** 公开 Issue 会在修复就绪前暴露漏洞细节。请通过加密邮件私下发送至 [security@apich.org](mailto:security@apich.org)。
+</Warning>
+
+## 协调漏洞披露
+
+- **安全联系邮箱**：[security@apich.org](mailto:security@apich.org)
+- **RFC 9116 标准文件**：[https://apich.org/.well-known/security.txt](https://apich.org/.well-known/security.txt)
+- **PGP 公钥**：[apich-security.asc](https://apich.org/assets/security-pgp.asc)
+- **PGP 指纹**：`BB45 2767 B5A4 BDFD B606 2D83 1373 B738 BCD8 A75D`
+- **响应承诺**：我们对每一份报告都会予以确认，并力争在 **7 天内**回复。
+
+## 双用途审查与安全公告
+
+对于兼具防御与研究双用途属性的工具——如 **Ensia**（LLVM 编译器混淆）与 **cargo-slide** 的加密演示运行时——我们执行明确的双用途审查，并在仓库中随附伦理与法律声明（例如 `ensia` 中的 `ETHICS.md`）。
+
+安全研究成果与 Rust Crate 安全公告均公开透明地发布：
+- **Rust 安全公告库**：[Apich-Organization/advisory-db](https://github.com/Apich-Organization/advisory-db)
+- **安全与科研报告**：[Science & Research Team](https://apich.org/research/) 与 [YGS-2026 分析报告](https://ygs-2026.apich.org/)
+
+## 发布与 MSRV 规范
+
+1. **最低支持 Rust 版本（MSRV）上限**：各 Rust 项目根据自身策略将 MSRV 上限设为当前稳定版或 `stable - 3`。实际所需的最低版本通常更低，并明确记录在各自 `Cargo.toml` 的 `rust-version` 字段中。
+2. **OpenSSF Best Practices 与 Scorecard**：核心基础设施 Crate（如 `dtact`、`bincode-next`）持续跟踪 OpenSSF Best Practices 与 Scorecard 评分，并结合模糊测试、Miri 与 Loom 进行并发与内存安全验证。
+3. **永久归档与 DOI**：重要版本通过 Software Heritage 归档源码，并在 Zenodo 或 Figshare 分配持久化 DOI（见各仓库 `CITATION.cff`）。

@@ -1,55 +1,23 @@
-# Mintlify Starter Kit
+# Apich Organization Documentation (`docs.apich.org`)
 
-Use the starter kit to get your docs deployed and ready to customize.
+Mintlify documentation portal for [Apich Organization](https://apich.org/).
 
-Click the green **Use this template** button at the top of this repo to copy the Mintlify starter kit. The starter kit contains examples with
+## Editorial Scope
 
-- Guide pages
-- Navigation
-- Customizations
-- API reference pages
-- Use of popular components
+`docs.apich.org` is the **entry portal, architectural overview, and foundational guide hub**.
+Full API references and rapidly-iterating manuals stay in their canonical homes (`docs.rs`, `aevia.apich.org`, `apich.org/projects/<slug>/`, and each project's GitHub repository), and every page here links directly to them.
 
-**[Follow the full quickstart guide](https://starter.mintlify.com/quickstart)**
+## Structure
 
-## AI-assisted writing
+- `docs.json` — Mintlify config, navigation, and i18n (`en` default + `zh-Hans`).
+- `index.mdx`, `quickstart.mdx`, `projects/*.mdx`, `guides/*.mdx` — English portal & overviews.
+- `zh-Hans/**` — Simplified Chinese (`zh-Hans`) mirror.
+- `images/` — Brand assets and benchmark figures.
 
-Set up your AI coding tool to work with Mintlify:
+## Local Development
 
 ```bash
-npx skills add https://mintlify.com/docs
-```
-
-This command installs Mintlify's documentation skill for your configured AI tools like Claude Code, Cursor, Windsurf, and others. The skill includes component reference, writing standards, and workflow guidance.
-
-See the guides for [Claude Code](https://www.mintlify.com/docs/guides/claude-code), [Codex](https://www.mintlify.com/docs/guides/codex), [Cursor](https://www.mintlify.com/docs/guides/cursor), and [Devin Desktop](https://www.mintlify.com/docs/guides/devin-desktop) for tool-specific setup.
-
-## Development
-
-Install the [Mintlify CLI](https://www.npmjs.com/package/mint) to preview your documentation changes locally. To install, use the following command:
-
-```
 npm i -g mint
+mint dev            # preview at http://localhost:3000
+mint broken-links   # validate internal links
 ```
-
-Run the following command at the root of your documentation, where your `docs.json` is located:
-
-```
-mint dev
-```
-
-View your local preview at `http://localhost:3000`.
-
-## Publishing changes
-
-Install our GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app) to propagate changes from your repo to your deployment. Changes are deployed to production automatically after pushing to the default branch.
-
-## Need help?
-
-### Troubleshooting
-
-- If your dev environment isn't running: Run `mint update` to ensure you have the most recent version of the CLI.
-- If a page loads as a 404: Make sure you are running in a folder with a valid `docs.json`.
-
-### Resources
-- [Mintlify documentation](https://mintlify.com/docs)

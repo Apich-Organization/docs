@@ -1,0 +1,103 @@
+---
+title: "ensia"
+description: "面向 LLVM 21+ 的新一代编译器混淆框架，15 个 Pass 组成 12 阶段非线性级联流水线。"
+---
+
+**Ensia (OLLVM-Next)** 是面向现代 LLVM 工具链（**LLVM 21、22、23+**）重构的编译器代码混淆框架，延续 Hikari 技术脉络，支持 C、C++、Objective-C/Swift 与 Rust。
+
+<Warning>
+  **双用途工具声明：** Ensia 是高强度工业级编译器保护框架。使用前请先阅读 [ETHICS.md](https://github.com/Apich-Organization/ensia/blob/main/ETHICS.md) 与 [LEGAL.md](https://github.com/Apich-Organization/ensia/blob/main/LEGAL.md)。
+</Warning>
+
+<CardGroup cols={2}>
+  <Card title="集成与使用文档" icon="book" href="https://github.com/Apich-Organization/ensia#usage--integration">
+    GitHub 上的 Clang `-fpass-plugin`、`rustc -Z llvm-plugins` 与 `ensia.toml` 完整参考。
+  </Card>
+  <Card title="官网项目主页" icon="globe" href="https://apich.org/projects/ensia/">
+    Pass 列表、基准测试数据与 Open Collective 独立预算。
+  </Card>
+  <Card title="GitHub 仓库" icon="github" href="https://github.com/Apich-Organization/ensia">
+    C++ Pass 源码、8 个密码学基准测试域与官方 CTF Crackme 挑战。
+  </Card>
+  <Card title="Zenodo DOI" icon="file-lines" href="https://doi.org/10.5281/zenodo.20149843">
+    持久化引用标识（`10.5281/zenodo.20149843`）与 Software Heritage 归档。
+  </Card>
+</CardGroup>
+
+## 核心理念：消除单点故障（SPOF）
+
+传统基于虚拟机（VM）的混淆器将目标逻辑封装在中心字节码解释器中，一旦分析者还原了调度表，所有受保护函数都会同时失守。Ensia 摒弃中心解释器，转而将 **15 个 Pass 交织在 12 阶段非线性级联流水线**中，前序 Pass 的输出直接作为后续 Pass 的输入，使符号求解器与动态污点分析陷入状态空间爆炸。
+
+```mermaid
+flowchart TB
+    S1["1–4. AntiHooking · FunctionWrapper · FCO · AntiDebugging"] --> S5["5–6. StringEncryption (GF(2^8)) · ConstantEncryption (第一阶段)"]
+    S5 --> Loop["7. 单函数循环: Sub -> MBA -> Split -> BCF -> CSM/CFF -> Vec"]
+    Loop --> S8["8–9. ConstantEncryption (第二阶段) · IndirectBranch (Knuth 哈希)"]
+    S8 --> S10["10–12. 清理标记 · 特征消除 · LTO 规避 (noinline optnone)"]
+```
+
+## 仓库结构与 Pass 套件
+
+| 路径 | 职责 |
+| --- | --- |
+| `obfuscation/Obfuscation.cpp` & `ObfConfig.cpp` | 12 阶段级联流水线、`ensia.toml` 解析器、预设配置与正则策略引擎 |
+| `obfuscation/ChaosStateMachine.cpp` & `Flattening.cpp` | Q32 定点 Logistic 映射混沌状态机（`2³²` 状态空间）与无分支 CFF 回退 |
+| `obfuscation/MBAObfuscation.cpp` & `Substitution.cpp` | `Z/(2^n)Z` 环上 42 种多元非线性 MBA 恒等式与代数指令替换 |
+| `obfuscation/AntiHooking.cpp` & `AntiDebugging.cpp` | 入口序言守卫、直接系统调用、硬件调试寄存器（`DR0-7`）与数据流纠缠 |
+| `obfuscation/StringEncryption.cpp` & `ConstantEncryption.cpp` | Vernam OTP + Rijndael `GF(2^8)` 字符串擦除桩与两阶段 MBA/Feistel 常量加密 |
+| `obfuscation/VectorObfuscation.cpp` & `IndirectBranch.cpp` | 128/256/512 位 SIMD 向量提升与 Knuth 乘法加密跳转表 |
+| `obfuscation/RustCompat.cpp` & `compat/llvm22..23/` | Rust 前端插件兼容与 LLVM 21–23+ 多版本适配层 |
+| `benchmark/` & `ctf/` | 8 个密码学基准测试域、3 套评估框架与官方 Crackme 挑战赛 |
+
+## 支持分级与预设
+
+| 分级 | 操作系统 | 架构 | 支持状态 |
+| --- | --- | --- | --- |
+| **Tier 0** | Linux, Windows (MSVC, `clang-cl`, MinGW) | `x86_64`, `AArch64` | 完整支持与发布阻塞项 |
+| **Tier 1** | macOS, FreeBSD | `x86_64`, `AArch64` | 完整支持（非阻塞项） |
+| **Tier 2** | OpenBSD, iOS, Android | `RISC-V`, `i386` | 尽力支持与 Issue 响应 |
+
+内置预设涵盖 **`low`**（低膨胀、快编译）、**`mid`**（推荐生产平衡档）、**`high`**（全 Pass 高强度）及 **`max`**（512 位 SIMD 提升、两级嵌套 CSM 调度与 3 层函数包装）。
+
+## 基准测试
+
+<Frame caption="max 预设下 8 个密码学域的平均代码体积膨胀倍数（从后量子密码 5.6× 到非对称公钥 103.6×）。">
+  <img src="/images/bench/size_expansion_light.svg" alt="Ensia 各密码学域二进制体积膨胀图" />
+</Frame>
+
+<Frame caption="79 个 Crackme 基准目标下的符号执行抗性表现。">
+  <img src="/images/bench/symbolic_crackme_resilience_light.svg" alt="Ensia 符号执行抗性基准图" />
+</Frame>
+
+## 集成与配置
+
+<CodeGroup>
+```toml ensia.toml
+[global]
+preset = "mid"
+
+[passes.bcf]
+enabled = true
+probability = 60
+entropy_chain = true
+
+[passes.string_encryption]
+enabled = true
+anti_dump = true
+
+[passes.chaos_state_machine]
+enabled = true
+warmup = 128
+```
+
+```bash Clang
+ENSIA_CONFIG=ensia.toml \
+clang -fpass-plugin=/path/to/libEnsia.so -O2 main.c -o main
+```
+
+```bash Rust (cargo)
+ENSIA_CONFIG=ensia.toml RUSTC_BOOTSTRAP=1 \
+RUSTFLAGS="-Z llvm-plugins=/path/to/libEnsia_rust.so -C passes=ensia" \
+cargo build --release
+```
+</CodeGroup>

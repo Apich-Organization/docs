@@ -1,0 +1,85 @@
+---
+title: "rssn"
+description: "Rust 开源科学计算库：e-graph 符号代数、量纲类型、数值内核、JIT/GPU 后端与物理仿真求解器。"
+---
+
+**rssn** 将符号计算机代数、任意精度数值内核与多物理场仿真统一在同一套 Rust API 之下——其核心思想是：**每一次符号运算都是一次恒等变换**。
+
+<Note>
+  完整算子目录、数值边界说明以及 C/C++/Python/Julia/R 绑定文档，请访问 [docs.rs/rssn](https://docs.rs/rssn)、[ARCHITECTURE.md](https://github.com/Apich-Organization/rssn/blob/v0.3/ARCHITECTURE.md) 与 [docs/MATH_COVERAGE.md](https://github.com/Apich-Organization/rssn/blob/v0.3/docs/MATH_COVERAGE.md)。
+</Note>
+
+<CardGroup cols={2}>
+  <Card title="完整 API 参考" icon="book" href="https://docs.rs/rssn">
+    `rssn::api`、`graph`、`rules`、`kernels`、`backend` 与 `sim` 的 docs.rs 文档。
+  </Card>
+  <Card title="官网项目主页" icon="globe" href="https://apich.org/projects/rssn/">
+    设计说明、数学覆盖范围与 Open Collective 独立预算。
+  </Card>
+  <Card title="GitHub 仓库" icon="github" href="https://github.com/Apich-Organization/rssn">
+    源码、Bazel 构建目标、FFI 头文件与多语言绑定。
+  </Card>
+  <Card title="Figshare DOI" icon="file-lines" href="https://doi.org/10.6084/m9.figshare.31044715">
+    持久化引用标识（`10.6084/m9.figshare.31044715`）。
+  </Card>
+</CardGroup>
+
+## 架构：e-graph 核心、内核与仿真
+
+诸如 `diff(f, x)` 或 `solve(eq, x)` 的请求进入 `Session::compute(term, &config)` 后，会在哈希共享的 e-graph DAG 上按层级（`Reduce` → `Normalize` → `Explore`）重写，直到提取出等价的符号闭式（`Target::Symbolic`）或数值见证（`Target::Numeric`）。
+
+```mermaid
+flowchart TB
+    Callers["Rust (api) · C/C++ (ffi: rssn.h/hpp) · 宿主/插件 (kernel ABI)"] --> Graph["graph: 哈希共享 DAG + e-class + 分层调度 + graph::dim"]
+    Graph --> Rules["rules/<domain>: 微积分、代数、ODE/PDE、物理、单位"]
+    Rules --> Kernels["kernels/<area>: 求积、ODE/SDE、Krylov、FFT、凸优化/MILP、mp"]
+    Graph --> Backend["backend: 解释器 · SSA Tape（自动微分）· Cranelift JIT · wgpu"]
+    Sim["sim: FDM · FEM · FVM · BEM · CFD · MD · SPH · 谱方法 · 多重网格"] --> Kernels
+```
+
+## 模块结构
+
+| 模块 | 职责 |
+| --- | --- |
+| `src/graph/` | 领域无关 e-graph 引擎、并查集 e-class、开放算子注册表、假设系统与 `graph::dim` |
+| `src/rules/` | 分领域规则集（`arith`、`calculus`、`poly`、`solve`、`ode`、`pde`、`holonomic`、`lie`、`physics`、`numeric`） |
+| `src/kernels/` | 基于 `f64`/`ndarray` 的数值算法及任意精度 `kernels::mp`（最高约 9,800 位十进制精度） |
+| `src/backend/` | SSA Tape IR（反向自动微分与区间）、Cranelift JIT（`jit`）、LIR 与 `wgpu`（`f32` 与双单精度 `f64`） |
+| `src/sim/` | 位于恒等引擎之外的时间步进与场求解器，统一通过 `sim::scenario::run` 调用 |
+| `src/io/` & `src/dim/` | 文本、LaTeX、Typst、绘图、`.npy`、`DataFrame`、Parquet、HDF5、NetCDF 及 CODATA/SI/Planck 单位制 |
+| `src/kernel/` & `src/ffi/` | 确定性 `KernelManifest`、动态 `Value` ABI、`plugin-cdylib` 与 `cbindgen` 头文件（`rssn.h`、`rssn.hpp`） |
+
+## Cargo Feature
+
+默认启用 `jit`、`npy` 与 `gpu-wgpu`。使用 `--no-default-features` 可进行最小化 Rust 构建。
+
+| Feature | 启用能力 |
+| --- | --- |
+| `jit` | Cranelift JIT 编译后端（`rssn::backend::jit`） |
+| `gpu-wgpu` | `wgpu` GPU 执行（`f32` 与双单精度 `f64`） |
+| `npy` | `rssn::io` 中的 NumPy `.npy` 导入/导出 |
+| `plugin-cdylib` | 在宿主进程中加载动态共享库插件 |
+| `full` | 同时启用 `jit`、`npy`、`gpu-wgpu` 与 `plugin-cdylib` |
+
+## 快速示例
+
+```rust
+use rssn::api::*;
+
+fn main() -> Result<(), ComputeError> {
+    let s = Session::new();
+    let x = s.sym("x");
+
+    // 符号阶段：求闭式导数
+    let d = s.compute(diff(sin(x) * cos(x), x), &Config::new())?;
+    assert_eq!(d.term.to_string(), "cos(2*x)");
+
+    // 数值阶段：在 x = 0.0 处求值
+    let n = s.compute(
+        diff(sin(x) * cos(x), x),
+        &Config::new().numeric(1e-12).bind("x", 0.0),
+    )?;
+    assert_eq!(n.value, Some(1.0));
+    Ok(())
+}
+```

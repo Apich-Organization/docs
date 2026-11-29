@@ -1,0 +1,65 @@
+---
+title: "Apich Organization 文档中心"
+description: "Apich Organization 维护项目的架构概览、快速上手指南与权威文档导航门户。"
+---
+
+Apich Organization 致力于构建面向**科学计算**与**更具韧性的网络空间**的开源基础设施，涵盖协程运行时、编译器混淆框架、二进制序列化、计算机代数系统、演示文稿引擎、过程宏辅助库以及带物理量纲类型系统的函数式语言。
+
+<Info>
+  **文档站定位说明：** `docs.apich.org` 承担文档门户、架构概览与基础指南的角色。各项目的完整 API 参考、自动生成的 rustdoc 与随版本快速迭代的详细手册，均保留在权威站点（`docs.rs`、`aevia.apich.org`、`apich.org/projects/` 及各项目 GitHub 仓库），以确保文档与源码发布保持同步。
+</Info>
+
+## 维护中的项目
+
+<CardGroup cols={2}>
+  <Card title="dtact" icon="bolt" href="/zh-Hans/projects/dtact">
+    基于无锁 `ContextPool`、P2P 网格偏转调度与手写汇编上下文切换的有栈协程运行时，配套 `dtact-util` 异步 I/O。
+  </Card>
+  <Card title="ensia" icon="shield-halved" href="/zh-Hans/projects/ensia">
+    面向 LLVM 21+ 的新一代编译器混淆框架：15 个 Pass 组成 12 阶段非线性级联流水线，无中心虚拟机解释器单点故障。
+  </Card>
+  <Card title="bincode-next" icon="binary" href="/zh-Hans/projects/bincode-next">
+    高性能 Rust 二进制序列化库，支持 SIMD varint 扫描、零拷贝相对指针、位级打包、模式指纹与 CBOR 格式。
+  </Card>
+  <Card title="rssn" icon="square-root-variable" href="/zh-Hans/projects/rssn">
+    Rust 科学计算库：基于 e-graph 的符号代数、物理量纲类型推导、数值内核、Cranelift JIT、`wgpu` GPU 与物理仿真求解器。
+  </Card>
+  <Card title="cargo-slide" icon="presentation-screen" href="/zh-Hans/projects/cargo-slide">
+    代码驱动的演示文稿引擎：结合 Typst 排版与 60 FPS `tiny-skia` 原生运行时，支持所见即所得编辑、SQL 图表与多层加密。
+  </Card>
+  <Card title="virtue" icon="wand-magic-sparkles" href="/zh-Hans/projects/virtue">
+    零必需依赖的 Rust 派生宏辅助库（发布为 `virtue-next`），以声明式、类型检查的构建器替代手写模板。
+  </Card>
+  <Card title="aevia" icon="compass" href="/zh-Hans/projects/aevia">
+    在类型系统中内置物理量纲的科学计算函数式语言，底层由 RSSN 提供符号与数值计算引擎。
+  </Card>
+</CardGroup>
+
+## 技术栈协作关系
+
+```mermaid
+flowchart LR
+    Virtue["virtue-next（过程宏派生）"] --> Bincode["bincode-next（线格式与 .aevi 缓存）"]
+    Bincode --> RSSN["rssn（e-graph 符号 + 数值内核 + 仿真）"]
+    RSSN --> Aevia["aevia（量纲语言与工具链）"]
+    Dtact["dtact + dtact-util（有栈运行时 + 异步 I/O）"] -.-> Bincode
+    Ensia["ensia（LLVM 21+ 混淆插件）"] -.-> RustClang["Rust / C / C++ 二进制产物"]
+    CargoSlide["cargo-slide（Typst + tiny-skia 引擎）"] -.-> WebNative["独立二进制 / .slide / WASM"]
+```
+
+## 继续探索
+
+<CardGroup cols={2}>
+  <Card title="快速开始" icon="rocket" href="/zh-Hans/quickstart">
+    几分钟内安装并验证 Rust Crate、`aevia` 工具链、`cargo-slide` CLI 或 `ensia` 编译器插件。
+  </Card>
+  <Card title="技术栈架构与项目图谱" icon="diagram-project" href="/zh-Hans/guides/architecture">
+    横向对比七个项目的定位、跨项目依赖关系与选型建议。
+  </Card>
+  <Card title="安全策略与发布标准" icon="lock" href="/zh-Hans/guides/security-and-releases">
+    协调漏洞披露（`security@apich.org`）、PGP 公钥、两用技术审查与 MSRV 策略。
+  </Card>
+  <Card title="社区、治理与致谢" icon="comments" href="/zh-Hans/guides/community-and-support">
+    加入官方论坛（`forum.apich.org`）、Zulip 与 Discord，并查看赞助与致谢名单。
+  </Card>
+</CardGroup>

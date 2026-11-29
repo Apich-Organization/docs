@@ -1,0 +1,128 @@
+---
+title: "dtact"
+description: "非抢占式有栈协程运行时，基于无锁 ContextPool、P2P 网格偏转调度与 C/C++ FFI。"
+---
+
+**dtact** 是一个非抢占式有栈协程（Fiber）运行时，面向硬件级控制、异构编排与零拷贝 C/C++ 互操作而设计。
+
+<Note>
+  本页为架构概览。完整 Rust API 文档、最新版本信息与 C 头文件说明，请访问 [docs.rs/dtact](https://docs.rs/dtact) 与 [apich.org/projects/dtact](https://apich.org/projects/dtact/)。
+</Note>
+
+<CardGroup cols={2}>
+  <Card title="完整 API 参考" icon="book" href="https://docs.rs/dtact">
+    `dtact`、`dtact-macros` 与 `dtact-util` 的 docs.rs 文档。
+  </Card>
+  <Card title="官网项目主页" icon="globe" href="https://apich.org/projects/dtact/">
+    发布元数据、基准测试与 Open Collective 独立预算。
+  </Card>
+  <Card title="GitHub 仓库" icon="github" href="https://github.com/Apich-Organization/dtact">
+    源码、C/C++ 头文件（`dtact.h`、`dtact.hpp`）与 Criterion 基准测试。
+  </Card>
+  <Card title="Zenodo DOI" icon="file-lines" href="https://doi.org/10.5281/zenodo.20002105">
+    学术引用标识（`10.5281/zenodo.20002105`）与 Software Heritage 归档。
+  </Card>
+</CardGroup>
+
+## 架构与核心设计
+
+与将 async 函数编译为无栈状态机不同，`dtact` 为每个任务从预分配的无锁 `ContextPool` 内存池中划分独立栈，并通过针对 `x86_64`、`AArch64` 与 `RISC-V` 手写的汇编上下文切换器进行调度。
+
+```mermaid
+flowchart TB
+    Spawn["spawn / #[task]（7 项生成期旋钮）"] --> Pool["ContextPool（预分配无锁内存池）"]
+    Pool -->|"Future 零拷贝置于协程栈"| WorkerA["Worker A（本地邮箱）"]
+    WorkerA -->|"邮箱满 -> 偏转"| Mesh["P2P 网格拓扑（SameCore / SameCCX / SameNUMA / Any）"]
+    Mesh --> WorkerB["Worker B（邻近缓存域）"]
+    WorkerA --> Switcher["汇编上下文切换器（x86_64 · AArch64 · RISC-V）"]
+    Switcher --> Util["dtact-util（native io_uring/IOCP/kqueue · tokio · sync）"]
+```
+
+### 关键权衡
+
+- **有栈 vs 无栈**：`dtact` 的每次 `yield` 都执行完整的寄存器上下文切换，开销高于无栈状态机；但正因如此，挂起的协程保留了完整的 C 栈，C 与 C++ 代码（`dtact.h` / `dtact.hpp`）可以直接发起、挂起并等待协程。
+- **P2P 网格偏转调度**：Worker 只从自身的有界无锁邮箱拉取任务，溢出时将任务偏转至同缓存域或 NUMA 域内的邻近核心，避免全局工作窃取队列的锁竞争。
+- **适用负载**：非常适合中高负载下的 Bag-of-Tasks（BoT）任务、并行批处理计算以及 Rust/C++ 混合编排场景。
+
+## 仓库结构
+
+| Crate / 路径 | 职责 |
+| --- | --- |
+| `src/dta_scheduler.rs` | 去中心化 P2P 网格调度器、有界无锁邮箱与工作偏转逻辑 |
+| `src/context_switch.rs` | `x86_64`、`AArch64`、`RISC-V` 手写汇编切换器（含浮点/非浮点与跨线程变体） |
+| `src/memory_management.rs` | 无锁 `ContextPool` 内存池、Future 零拷贝放置与栈溢出金丝雀保护 |
+| `src/future_bridge.rs` & `src/c_ffi.rs` | Rust `Future` 轮询桥接与 `cbindgen` 生成的 C/C++ FFI（`dtact.h`、`dtact.hpp`） |
+| `dtact-macros/` | `#[dtact_init]`、`#[task]` 与 `#[export_fiber]` 过程宏 |
+| `dtact-util/` | 异步 I/O（`io`、`fs`、`process`、`signal`、`stream`、`timer`），支持 `native`、`tokio` 与 `sync` 后端 |
+| `benches/` & `fuzz/` & `tests/` | 7 套 Criterion 基准测试、libFuzzer 目标以及 Loom / proptest 并发测试 |
+
+## 生成期旋钮与 `dtact-util` 后端
+
+通过 `#[task(...)]`、`ClosureSpawnOptions` 或 `dtact_spawn_options_t` 启动的每个协程都支持七项运行时配置：
+
+| 旋钮 | 取值与作用 |
+| --- | --- |
+| `priority` | `Low`、`Normal`、`High`、`Critical`（永不偏转、插入队首、队满时就地停放） |
+| `kind` | `Compute` 至 `IO` — 决定 `wait_pinned` 的自适应自旋预算 |
+| `affinity` | `SameCore`、`SameCCX`、`SameNUMA`、`Any` — 限制工作偏转的拓扑范围 |
+| `topology_mode` | `P2PMesh`、`Global`、`Pinned` — 按单个协程覆写运行时默认拓扑 |
+| `stack` | 从槽位预留区域分配的实际栈大小 |
+| `safety` | `Safety0`（无检查）、`Safety1`（退出时检查金丝雀）、`Safety2`（每次挂起均检查） |
+| `name` | 用于诊断与异常报告的协程名称（可通过 `dtact::fiber_info(handle)` 读取） |
+
+`dtact-util` 通过 Cargo Feature 提供三种模式：**`native`**（默认，`io_uring` / IOCP / `kqueue`）、**`tokio`**（面向海量短连接场景的封装）与 **`sync`**（后端无关同步原语），并附带阻塞式 C ABI（`dtact_util.h`）。
+
+## 基准测试
+
+<Frame caption="4 核 x86_64 环境下 spawn + join 单任务中位耗时（纳秒）及 Tokio 与 dtact 耗时比值。">
+  <img src="/images/bench/spawn_join.png" alt="dtact 与 Tokio spawn+join 基准测试对比" />
+</Frame>
+
+<Frame caption="不同任务批量规模下的热点核工作偏转表现。">
+  <img src="/images/bench/work_deflection.png" alt="dtact 热点核偏转基准测试图" />
+</Frame>
+
+## 快速示例
+
+<CodeGroup>
+```rust Rust (dtact)
+use dtact::{dtact_await, dtact_init, spawn, task, yield_now};
+
+#[task(priority = "Normal", kind = "Compute", stack = "256K")]
+async fn worker(id: u32) {
+    for i in 0..3 {
+        println!("[Fiber {id}] step {i}");
+        yield_now().await;
+    }
+}
+
+#[dtact_init(workers = 4, stack = "256K", capacity = "1024")]
+fn main() {
+    let handles: Vec<_> = (0..5).map(|i| spawn(worker(i))).collect();
+    for h in handles {
+        dtact_await(h);
+    }
+}
+```
+
+```c C FFI (dtact.h)
+#include "dtact.h"
+
+void worker_fiber(void* arg) {
+    int id = *(int*)arg;
+    printf("[Fiber %d] running\n", id);
+    dtact_free_arg(arg);
+}
+
+int main(void) {
+    dtact_config_t cfg = dtact_default_config();
+    cfg.mWorkers = 4;
+    cfg.mFiberCapacity = 1024;
+    cfg.mStackSize = 256 * 1024;
+    void* rt = dtact_init(&cfg);
+    dtact_fiber_launch(master_fiber, NULL);
+    dtact_run(rt);
+    return 0;
+}
+```
+</CodeGroup>

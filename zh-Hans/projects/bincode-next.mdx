@@ -1,0 +1,109 @@
+---
+title: "bincode-next"
+description: "高性能 Rust 二进制序列化库，支持 SIMD varint、零拷贝相对指针、位级打包、模式指纹与 CBOR。"
+---
+
+**bincode-next** 是 `bincode` 在 Rust 2024 edition 下的持续维护分支：紧凑、零冗余的二进制编解码器，线上格式不包含字段名或对齐填充。
+
+<Note>
+  完整 Trait 签名、从 `bincode` 1.x/2.x 迁移指南与线格式规范，请查看 [docs.rs/bincode-next](https://docs.rs/bincode-next) 与 [docs/spec.md](https://github.com/Apich-Organization/bincode/blob/main/docs/spec.md)。
+</Note>
+
+<CardGroup cols={2}>
+  <Card title="完整 API 参考" icon="book" href="https://docs.rs/bincode-next">
+    `bincode-next` 与 `bincode_derive-next` 的 docs.rs 文档。
+  </Card>
+  <Card title="官网项目主页" icon="globe" href="https://apich.org/projects/bincode/">
+    格式概览、特性矩阵与 Open Collective 独立预算。
+  </Card>
+  <Card title="GitHub 仓库" icon="github" href="https://github.com/Apich-Organization/bincode">
+    源码、`docs/spec.md`、`docs/migration_guide.md` 与跨版本兼容性测试。
+  </Card>
+  <Card title="Figshare DOI" icon="file-lines" href="https://doi.org/10.6084/m9.figshare.31410402">
+    持久化引用标识（`10.6084/m9.figshare.31410402`）与 OpenSSF Best Practices。
+  </Card>
+</CardGroup>
+
+## 架构与分层能力
+
+`bincode-next` 将纯 `no_std` 核心编解码器与可选的 `std`/`alloc`、SIMD、零拷贝和异步协程层解耦。每次编解码调用均显式传入 `Configuration`，确保线格式始终是调用点的明确属性。
+
+```mermaid
+flowchart LR
+    Core["核心编解码器（no_std, Encode / Decode, Configuration）"] --> Varint["SIMD Varint 扫描（x86_64 SSE2 · AArch64 NEON）"]
+    Core --> ZeroCopy["zero-copy（ZeroBuilder · RelativePtr · DeepValidator）"]
+    Core --> BitPack["BitPacked + static-size（MAX_SIZE / PACKED_MAX_SIZE）"]
+    Core --> Fingerprint["64 位模式 + 配置指纹"]
+    Core --> CBOR["RFC 8949 CBOR 与确定性模式"]
+    Core --> Async["async-fiber（UFA 零开销异步解码）"]
+```
+
+## 仓库结构
+
+| 路径 | 职责 |
+| --- | --- |
+| `src/enc/` & `src/de/` | `Encode`/`Decode` Trait、`bit_writer`/`bit_reader`、`cbor`、`deterministic` 与 `async_fiber` |
+| `src/varint/` | 基于 SSE2（`x86_64`）与 NEON（`AArch64`）的 SIMD varint 批量扫描 |
+| `src/config.rs` & `src/fingerprint.rs` | 显式 `Configuration` 构建器与 64 位模式 + 配置哈希指纹 |
+| `src/features/` | 按 Feature 分层的 `std`、`alloc`、`serde`、`zero-copy`、`static-size` 与 `bounded` 模块 |
+| `derive/` (`bincode_derive-next`) | 基于 `virtue-next` 实现的派生宏（`Encode`、`Decode`、`BitPacked`、`Fingerprint`、`StaticSize`、`ZeroCopy`） |
+| `compatibility/` | 面向 `bincode` 1.x（`config::legacy()`）与 2.x 的线格式兼容性测试套件 |
+
+## Cargo Feature 概览
+
+| Feature | 默认开启 | 启用能力 |
+| --- | --- | --- |
+| `std` / `alloc` | 是（`std`） | `std::io` 流式读写与 `alloc` 容器（关闭即可运行于 `no_std`） |
+| `derive` | 是 | 通过 `bincode_derive-next` 启用派生宏 |
+| `simd` | 是 | `x86_64` 与 `AArch64` 硬件加速 varint 扫描 |
+| `zero-copy` | 否 | `#[derive(ZeroCopy)]`、`ZeroBuilder`、`RelativePtr` 与 `DeepValidator` |
+| `static-size` | 否 | 编译期 `MAX_SIZE` 与 `PACKED_MAX_SIZE` 字节上界 |
+| `serde` | 否 | `bincode_next::serde::*` 入口及 `#[bincode(with_serde)]` 字段桥接 |
+| `async-fiber` | 否 | 基于 Unified Fiber-backed Async (UFA) 的零开销异步解码 |
+
+## 快速示例
+
+<CodeGroup>
+```rust 位级打包 + 模式指纹
+use bincode_next::{config, BitPacked, Fingerprint, StaticSize};
+
+#[derive(BitPacked, StaticSize, Fingerprint, PartialEq, Debug)]
+struct Telemetry {
+    #[bincode(bits = 1)]
+    is_active: bool,
+    #[bincode(bits = 1)]
+    has_error: bool,
+    #[bincode(bits = 3)]
+    mode: u8,
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let cfg = config::standard().with_bit_packing().with_fingerprint();
+    let t = Telemetry { is_active: true, has_error: false, mode: 5 };
+
+    let bytes = bincode_next::encode_to_vec(&t, cfg)?;
+    let (decoded, _): (Telemetry, usize) = bincode_next::decode_from_slice(&bytes, cfg)?;
+    assert_eq!(decoded, t);
+    Ok(())
+}
+```
+
+```rust 零拷贝数据包
+use bincode_next::{ZeroBuilder, ZeroCopyBuilder};
+
+#[derive(bincode_derive_next::ZeroCopy, Debug, PartialEq, Eq)]
+#[repr(C, u8)]
+enum Packet {
+    Ping,
+    Data { seq: u32, value: u64 },
+}
+
+fn main() {
+    let mut builder = ZeroBuilder::new();
+    let offset = builder.reserve::<Packet>();
+    let view = PacketBuilder::Data { seq: 7, value: 0xDEAD_BEEF }
+        .build_to_target(&mut builder, offset);
+    assert!(matches!(view, Packet::Data { seq: 7, .. }));
+}
+```
+</CodeGroup>

@@ -3,35 +3,103 @@
   "theme": "mint",
   "name": "Apich Organization Documentation",
   "colors": {
-    "primary": "#16A34A",
-    "light": "#07C983",
-    "dark": "#15803D"
+    "primary": "#0B5FA5",
+    "light": "#4EA8FF",
+    "dark": "#004A80"
   },
   "favicon": {
     "light": "/images/logo.png",
     "dark": "/images/logo.png"
   },
   "navigation": {
-    "pages": [
+    "languages": [
       {
-        "group": "Getting Started",
-        "pages": [
-          "index",
-          "quickstart"
+        "language": "en",
+        "default": true,
+        "groups": [
+          {
+            "group": "Getting Started",
+            "pages": [
+              "index",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Projects",
+            "pages": [
+              "projects/dtact",
+              "projects/ensia",
+              "projects/bincode-next",
+              "projects/rssn",
+              "projects/cargo-slide",
+              "projects/virtue",
+              "projects/aevia"
+            ]
+          },
+          {
+            "group": "Organization & Guides",
+            "pages": [
+              "guides/architecture",
+              "guides/security-and-releases",
+              "guides/community-and-support"
+            ]
+          }
+        ]
+      },
+      {
+        "language": "zh-Hans",
+        "groups": [
+          {
+            "group": "快速开始",
+            "pages": [
+              "zh-Hans/index",
+              "zh-Hans/quickstart"
+            ]
+          },
+          {
+            "group": "维护项目",
+            "pages": [
+              "zh-Hans/projects/dtact",
+              "zh-Hans/projects/ensia",
+              "zh-Hans/projects/bincode-next",
+              "zh-Hans/projects/rssn",
+              "zh-Hans/projects/cargo-slide",
+              "zh-Hans/projects/virtue",
+              "zh-Hans/projects/aevia"
+            ]
+          },
+          {
+            "group": "组织与基础指南",
+            "pages": [
+              "zh-Hans/guides/architecture",
+              "zh-Hans/guides/security-and-releases",
+              "zh-Hans/guides/community-and-support"
+            ]
+          }
         ]
       }
     ],
     "global": {
       "anchors": [
         {
-          "anchor": "Documentation",
-          "href": "https://docs.apich.org/",
-          "icon": "book-open-cover"
+          "anchor": "Homepage",
+          "href": "https://apich.org/",
+          "icon": "house"
+        },
+        {
+          "anchor": "Community Forum",
+          "href": "https://forum.apich.org/",
+          "icon": "comments"
         },
         {
           "anchor": "Blog",
-          "href": "https://apich.org/blog",
+          "href": "https://apich.org/blog/",
           "icon": "newspaper"
+        },
+        {
+          "anchor": "GitHub",
+          "href": "https://github.com/Apich-Organization",
+          "icon": "github"
         }
       ]
     }
@@ -44,6 +112,10 @@
   "navbar": {
     "links": [
       {
+        "label": "Forum",
+        "href": "https://forum.apich.org/"
+      },
+      {
         "label": "Support",
         "href": "mailto:info@apich.org"
       }
@@ -51,7 +123,7 @@
     "primary": {
       "type": "button",
       "label": "Homepage",
-      "href": "https://apich.org"
+      "href": "https://apich.org/"
     }
   },
   "contextual": {
@@ -68,7 +140,7 @@
   },
   "footer": {
     "socials": {
-      "github": "https://github.com/apich-organization",
+      "github": "https://github.com/Apich-Organization",
       "discord": "https://discord.gg/D5e2czMTT9",
       "hacker-news": "https://news.ycombinator.com/user?id=apich",
       "website": "https://apich.org/",
@@ -80,31 +152,31 @@
         "items": [
           {
             "label": "dtact",
-            "href": "https://apich.org/projects/dtact"
+            "href": "https://apich.org/projects/dtact/"
           },
           {
             "label": "ensia",
-            "href": "https://apich.org/projects/ensia"
+            "href": "https://apich.org/projects/ensia/"
           },
           {
             "label": "bincode-next",
-            "href": "https://apich.org/projects/bincode"
+            "href": "https://apich.org/projects/bincode/"
           },
           {
             "label": "rssn",
-            "href": "https://apich.org/projects/rssn"
+            "href": "https://apich.org/projects/rssn/"
           },
           {
             "label": "cargo-slide",
-            "href": "https://apich.org/projects/cargo-slide"
+            "href": "https://apich.org/projects/cargo-slide/"
           },
           {
             "label": "virtue",
-            "href": "https://apich.org/projects/virtue"
+            "href": "https://apich.org/projects/virtue/"
           },
           {
             "label": "aevia",
-            "href": "https://apich.org/projects/aevia"
+            "href": "https://apich.org/projects/aevia/"
           }
         ]
       },
@@ -113,29 +185,33 @@
         "items": [
           {
             "label": "Research team",
-            "href": "https://apich.org/research"
+            "href": "https://apich.org/research/"
           },
           {
             "label": "Security team",
-            "href": "https://apich.org/security"
+            "href": "https://apich.org/security/"
           },
           {
             "label": "Blog",
-            "href": "https://apich.org/blog"
+            "href": "https://apich.org/blog/"
           },
           {
             "label": "Sponsorship",
-            "href": "https://apich.org/sponsor"
+            "href": "https://apich.org/sponsor/"
           },
           {
             "label": "Contact",
-            "href": "https://apich.org/contact"
+            "href": "https://apich.org/contact/"
           }
         ]
       },
       {
         "header": "Elsewhere",
         "items": [
+          {
+            "label": "Community forum",
+            "href": "https://forum.apich.org/"
+          },
           {
             "label": "Open Collective",
             "href": "https://opencollective.com/apich-organization"
@@ -151,16 +227,12 @@
           {
             "label": "RSS feed",
             "href": "https://apich.org/blog/feed.xml"
-          },
-          {
-            "label": "Community forum",
-            "href": "https://forum.apich.org/"
           }
         ]
       }
     ]
   },
-  "description": "Explore project documentation, technical specs, and guides for Apich Organization.",
+  "description": "Architecture overviews, quickstarts, and canonical documentation portal for Apich Organization projects.",
   "background": {
     "decoration": "gradient"
   },
@@ -174,6 +246,10 @@
     "organization": {
       "name": "Apich Organization",
       "sameAs": [
+        "https://apich.org/",
+        "https://docs.apich.org/",
+        "https://forum.apich.org/",
+        "https://opencollective.com/apich-organization",
         "https://github.com/Apich-Organization",
         "https://bsky.app/profile/apich-organization.bsky.social"
       ]

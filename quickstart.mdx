@@ -1,47 +1,115 @@
 ---
 title: "Quickstart"
-description: "Begin with a guide on the fastest path to a successful outcome"
+description: "Get started with Apich Organization's Rust crates, Aevia toolchain, cargo-slide CLI, and Ensia LLVM plugin."
 ---
 
-Describe how someone begins using your product. What is the first thing they need to do? Are there any prerequisites?
-
-A quickstart should take someone from zero to using your product. They'll get a quick win and a sense of what they can accomplish.
+Choose the project you want to try below. Each tab shows the minimal installation and verification path; for complete API documentation, follow the canonical links on each project's overview page.
 
 ## Prerequisites
 
-Before you begin, you must have:
+- **Rust crates (`dtact`, `bincode-next`, `rssn`, `virtue-next`)**: A modern stable Rust toolchain via [rustup.rs](https://rustup.rs/). Check each crate's `Cargo.toml` or `docs.rs` page for its exact MSRV.
+- **`aevia`**: Prebuilt binaries are available via the official installer. If you verify GitHub release attestations, install [GitHub CLI (`gh`)](https://cli.github.com/).
+- **`cargo-slide`**: Requires both Rust and the `typst` CLI in your `PATH` (`cargo install --locked typst-cli` or `brew install typst`).
+- **`ensia`**: Requires an LLVM 21+ toolchain (LLVM 21, 22, or 23+) and CMake to build the pass plugin (`libEnsia.so` / `libEnsia_rust.so`).
 
-- Requirement one (for example, Node.js 18+, a free account, an API key)
-- Requirement two (for example, a compatible device, a compatible browser, a compatible operating system)
+## Fast Path by Project
 
-## Get started
-
-<Steps>
-  <Step title="Install">
-    Describe how to install your product or sign up.
-
-    ```bash
-    npm install your-package
-    ```
-  </Step>
-  <Step title="Configure">
-    Describe any setup or configuration needed before first use.
+<Tabs>
+  <Tab title="Rust Crates">
+    Add any of the maintained crates directly with `cargo add`:
 
     ```bash
-    your-cli init
+    # Stackful coroutine runtime (plus optional async I/O companion)
+    cargo add dtact
+    cargo add dtact-util
+
+    # High-performance binary serialization (with optional zero-copy)
+    cargo add bincode-next --features zero-copy
+
+    # Computer algebra, numerical kernels, and physics simulations
+    cargo add rssn
+
+    # Zero-dependency derive macro helper (for proc-macro crates)
+    cargo add virtue-next
     ```
-  </Step>
-  <Step title="Run it">
-    Show the first thing a user does to see it working.
+
+    <Note>
+      All crates build on stable Rust without telemetry or build scripts that phone home. See [docs.rs](https://docs.rs/) for full API docs and feature flags.
+    </Note>
+  </Tab>
+
+  <Tab title="Aevia Language">
+    Install the `aevia`, `aevia-lsp`, and `aevia-pkg` binaries using the official installer (verifies SHA-256 checksums and GitHub release attestations):
+
+    <CodeGroup>
+      ```bash macOS / Linux
+      curl -fsSL https://aevia.apich.org/install.sh | sh
+      ```
+
+      ```powershell Windows (PowerShell)
+      & ([scriptblock]::Create((irm 'https://aevia.apich.org/install.ps1')))
+      ```
+    </CodeGroup>
+
+    Verify the installation and run an interactive REPL or a file:
 
     ```bash
-    your-cli start
+    aevia --version
+    aevia check examples/kinematics.aev
+    aevia run examples/kinematics.aev
     ```
-  </Step>
-</Steps>
+
+    Explore the full language book, standard library reference, and online playground at [aevia.apich.org](https://aevia.apich.org/).
+  </Tab>
+
+  <Tab title="cargo-slide">
+    Install the CLI and viewer, scaffold a five-file Typst deck, and launch the live player or WYSIWYG editor:
+
+    ```bash
+    cargo install cargo-slide
+    cargo slide init my-talk
+    cd my-talk
+
+    # Present natively at 60 FPS
+    cargo slide run
+
+    # Or open the Typora-style WYSIWYG editor
+    cargo slide edit
+    ```
+
+    Package your deck as a standalone executable, compressed `.slide` archive, or static WebAssembly bundle:
+
+    ```bash
+    cargo slide build
+    cargo slide pack -o my-talk.slide
+    cargo slide export --format wasm -o dist-web/
+    ```
+  </Tab>
+
+  <Tab title="Ensia (LLVM)">
+    Load the compiled pass plugin through Clang or `rustc` using a preset or an `ensia.toml` policy file:
+
+    <CodeGroup>
+      ```bash Clang (C / C++)
+      # Auto-discovers ./ensia.toml, or select a preset directly
+      ENSIA_PRESET=mid clang -fpass-plugin=/path/to/libEnsia.so -O2 main.c -o main
+      ```
+
+      ```bash Rust (cargo)
+      ENSIA_CONFIG=ensia.toml RUSTC_BOOTSTRAP=1 \
+      RUSTFLAGS="-Z llvm-plugins=/path/to/libEnsia_rust.so -C passes=ensia" \
+      cargo build --release
+      ```
+    </CodeGroup>
+
+    <Warning>
+      Ensia is dual-use compiler protection software. Read [ETHICS.md](https://github.com/Apich-Organization/ensia/blob/main/ETHICS.md) before integrating it into a build pipeline.
+    </Warning>
+  </Tab>
+</Tabs>
+
+## Need Help?
 
 <Tip>
-  Give people a way to get help. This could be a link to a support page, a chat with a customer support agent, or a forum for your product.
-
-  Example: Need help? Reach out to us at [support@yourcompany.com](mailto:support@yourcompany.com).
+  Have a question, architectural proposal, or troubleshooting issue? Post on the official community forum at [forum.apich.org](https://forum.apich.org/) or join the maintainers on [Zulip](https://apich.zulipchat.com/).
 </Tip>

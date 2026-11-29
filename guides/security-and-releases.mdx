@@ -1,0 +1,32 @@
+---
+title: "Security Policy & Release Standards"
+description: "Coordinated vulnerability disclosure, PGP key details, dual-use review, and MSRV/maintenance standards across Apich Organization."
+---
+
+Every project listed in Apich Organization's maintained catalog is checked against a published security and engineering baseline before release. For the authoritative organization security policy, visit [apich.org/security](https://apich.org/security/).
+
+<Warning>
+  **Do not open public GitHub issues for security vulnerabilities.** A public issue exposes details before a fix is available. Send vulnerability reports privately to [security@apich.org](mailto:security@apich.org).
+</Warning>
+
+## Coordinated Vulnerability Disclosure
+
+- **Security contact**: [security@apich.org](mailto:security@apich.org)
+- **RFC 9116 contact file**: [https://apich.org/.well-known/security.txt](https://apich.org/.well-known/security.txt)
+- **PGP public key**: [apich-security.asc](https://apich.org/assets/security-pgp.asc)
+- **PGP fingerprint**: `BB45 2767 B5A4 BDFD B606 2D83 1373 B738 BCD8 A75D`
+- **Response commitment**: We acknowledge every report and aim to respond within **7 days**.
+
+## Dual-Use Review & Advisory Tracking
+
+Tooling with defensive and offensive dual-use implications — such as **Ensia** (LLVM compiler obfuscation) and **cargo-slide**'s encrypted presentation runtime — undergoes explicit dual-use review and ships with dedicated ethics and legal notices (such as `ETHICS.md` in `ensia`).
+
+Security research outputs and Rust crate advisories are published transparently:
+- **Rust advisories**: [Apich-Organization/advisory-db](https://github.com/Apich-Organization/advisory-db)
+- **Research reports**: [Science & Research Team](https://apich.org/research/) and [YGS-2026 analysis](https://ygs-2026.apich.org/)
+
+## Release & MSRV Standards
+
+1. **Minimum Supported Rust Version (MSRV) cap**: Each Rust project caps its MSRV at either the current stable release or `stable - 3`, depending on its policy. The actual minimum is often lower and is recorded in each crate's `Cargo.toml` (`rust-version`).
+2. **OpenSSF Best Practices & Scorecard**: Core infrastructure crates (`dtact`, `bincode-next`) track OpenSSF Best Practices and automated Scorecard checks alongside fuzzing, Miri, and Loom verification where applicable.
+3. **Permanent archival & DOIs**: Major releases are archived via Software Heritage and assigned persistent DOIs on Zenodo or Figshare for academic citation (`CITATION.cff`).

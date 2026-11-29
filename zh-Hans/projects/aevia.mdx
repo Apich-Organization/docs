@@ -1,0 +1,81 @@
+---
+title: "aevia"
+description: "在类型系统中内置物理量纲、由 RSSN 驱动的科学计算函数式语言。"
+---
+
+**Aevia** 是一门面向科学计算的函数式编程语言，在静态类型系统中内置了物理量纲检查。诸如 `3 m + 2 s` 的表达式会在运行前被编译器直接拒绝，而符号变换、数值算法与物理单位元数据均由 **RSSN** 提供。
+
+<Note>
+  Aevia 拥有独立的官方文档平台、交互式教程（The Aevia Book）、标准库参考与在线演练场：**[aevia.apich.org](https://aevia.apich.org/)**。
+</Note>
+
+<CardGroup cols={2}>
+  <Card title="Aevia 官方平台与文档" icon="globe" href="https://aevia.apich.org/">
+    交互式教程、标准库参考、在线演练场与包注册中心。
+  </Card>
+  <Card title="The Aevia Book" icon="book" href="https://aevia.apich.org/book?lang=zh">
+    含完整练习与可运行示例的交互式语言教程。
+  </Card>
+  <Card title="标准库参考" icon="books" href="https://aevia.apich.org/stdlib?lang=zh">
+    覆盖全部 41 个标准库模块的函数签名、物理量纲与示例。
+  </Card>
+  <Card title="官网主页与 GitHub" icon="github" href="https://github.com/Apich-Organization/aevia">
+    源码仓库与 [apich.org/projects/aevia](https://apich.org/projects/aevia/) 概览。
+  </Card>
+</CardGroup>
+
+## 双工作区与编译器架构
+
+Aevia 跨越两个 Cargo 工作区以及同级 `rssn` 仓库实现。将**语言工作区**（15 个 Crate）与**平台工作区**（6 个 Crate）分离，确保 Web 注册中心（`aevia-registry-server`）与包客户端（`aevia-pkg`）无需链接重型数值引擎。
+
+```mermaid
+flowchart LR
+    Src["源码 (.aev)"] --> Lex["aevia-syntax + aevia-resolve"]
+    Lex --> Check["aevia-types + aevia-dim (DimUnifier)"]
+    Check --> Cache[".aevi v4 磁盘缓存 (bincode-next 3.2 + FNV-1a)"]
+    Check --> IR["aevia-ir (ANF + 闭包转换 + BooleanFacts)"]
+    IR --> Eval["aevia-core (跳板 IR + Cranelift @jit + wgpu + Rayon)"]
+    RSSN["rssn (Kernel Manifest + 41 个标准库内核)"] --> Check
+    RSSN --> Eval
+```
+
+## 仓库结构
+
+| Crate / 工作区 | 职责 |
+| --- | --- |
+| `crates/aevia-dim`, `aevia-syntax`, `aevia-types` | 词法/语法解析、物理量纲代数（`DimUnifier`）、行/形状类型与 RSSN 重载解析（`OpKey`） |
+| `crates/aevia-ir` & `crates/aevia-core` | ANF 降级、闭包转换、`.aevi` v4 缓存、槽位帧求值器、Cranelift `@jit`、`wgpu`、Rayon 与 DAP 调试器 |
+| `crates/aevia-rssn` & `crates/aevia-std` | RSSN Kernel Manifest 桥接（`BLAKE3` 哈希）与 41 个标准库模块（`linalg`、`ode`、`pde`、`fft`、`stats`、`sim` 等） |
+| `crates/aevia-analysis` & `crates/aevia-lsp` | 协议无关语义分析层（`AnalysisCache`、光标索引、代码操作）与 JSON-RPC stdio 语言服务器 |
+| `crates/aevia-fmt`, `aevia-doc`, `aevia-lint`, `aevia-cli` | 格式化器、非执行式文档生成器、Linter（`@allow`/`@warn`/`@deny`/`@forbid`）与 `aevia` CLI/REPL |
+| `platform/`（6 个 Crate） | 独立 Cargo 工作区，包含 `aevia-pkg`（签名发布与锁文件）、`aevia-registry-server`、PostgreSQL 存储与 Leptos SSR |
+
+## 工具链与命令
+
+| 二进制 / 命令 | 用途 | 说明 |
+| --- | --- | --- |
+| `aevia check` / `run` / `test` | 类型与量纲检查、运行程序或测试 | 统一驱动 `aevia-core/src/driver.rs` |
+| `aevia`（REPL） | 交互式提示符（`:type`、`:rssn-backend`） | 实时检查表达式的符号形式与物理量纲 |
+| `aevia fmt` / `doc` / `lint` | 代码格式化、静态文档生成与 Lint 检查 | `doc` 仅将源码作为数据解析，不执行包代码 |
+| `aevia devices` / `toolchain` | 查看 SIMD/`wgpu` 设备并管理版本通道 | 支持 `stable` 与 `nightly` 通道 |
+| `aevia-lsp` & `aevia dap` | IDE 语言服务器与调试适配器 | 提供诊断、跳转导航与断点调试 |
+| `aevia-pkg` | 包管理器与注册中心客户端 | 支持 `aevia.toml` 清单、锁文件与签名发布 |
+
+## 快速示例（`examples/kinematics.aev`）
+
+```text
+module Kinematics
+
+let g = 9.80665 m/s^2
+
+fn fall_time(h: Real[L]): Real[T] = sqrt(2 * h / g)
+
+fn main(): IO Unit = do
+    let h = 20.0 m
+    println("fall time from {h} = {fall_time(h)}")
+    match approx(fall_time(h)) with
+    | Ok(t) -> println("numerically       = {t}")
+    | Err(e) -> println("approx failed: {e}")
+```
+
+`fall_time` 要求输入长度量纲 `Real[L]` 并返回时间量纲 `Real[T]`；`sqrt(2 * h / g)` 在调用 `approx` 显式转为浮点数之前始终保持符号精确形式。

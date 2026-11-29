@@ -1,0 +1,81 @@
+---
+title: "virtue"
+description: "零必需依赖的 Rust 声明式派生宏辅助库（发布为 virtue-next）。"
+---
+
+**virtue**（`virtue-next`）是一个轻量级 Rust 过程宏辅助库，用于以声明式、类型检查的方式编写 `#[proc_macro_derive]`，而无需引入沉重的语法解析依赖。
+
+<Note>
+  完整构建器方法与 Trait 文档请访问 [docs.rs/virtue-next](https://docs.rs/virtue-next)。
+</Note>
+
+<CardGroup cols={2}>
+  <Card title="完整 API 参考" icon="book" href="https://docs.rs/virtue-next">
+    `virtue::prelude`、`Parse` 与 `Generator` 的 docs.rs 文档。
+  </Card>
+  <Card title="官网项目主页" icon="globe" href="https://apich.org/projects/virtue/">
+    项目概览、API 摘要与组织资助说明。
+  </Card>
+  <Card title="GitHub 仓库" icon="github" href="https://github.com/Apich-Organization/virtue">
+    源码与派生宏集成测试工作区。
+  </Card>
+</CardGroup>
+
+## 为什么 Apich 维护 `virtue-next`
+
+`bincode-next` 的派生宏库（`bincode_derive-next`）及组织内其他重度依赖派生宏的 Crate 均基于 `virtue` 构建，以将宏编译时间压至接近零。它拥有**零必需依赖**（`proc-macro2` 仅作为可选 Feature 提供），并在次版本升级中严格遵守语义化版本稳定承诺。
+
+```mermaid
+flowchart LR
+    Input["proc_macro::TokenStream"] --> Parse["Parse::new (src/parse/)"]
+    Parse -->|"Generator + Body (Struct / Enum)"| Gen["Generator::impl_for (src/generate/)"]
+    Gen --> Fn["FnBuilder + StreamBuilder"]
+    Fn -->|"Ok -> TokenStream / Err -> compile_error!"| Output["生成的 impl Trait for Type"]
+```
+
+## 仓库结构
+
+| 路径 | 职责 |
+| --- | --- |
+| `src/parse/` | 派生输入 TokenStream 解析器：`data_type.rs`、`body.rs`（结构体与枚举）、`attributes.rs`、`generics.rs`、`visibility.rs` |
+| `src/generate/` | 类型化代码构建器：`generator.rs`、`impl.rs`、`impl_for.rs`、`gen_struct.rs`、`gen_enum.rs`、`generate_item.rs`、`generate_mod.rs`、`stream_builder.rs` |
+| `src/error.rs` & `src/utils.rs` | 带 Span 的 `Error` 类型，可直接转换为 `compile_error!` TokenStream |
+| `test/` & `test/derive/` | 端到端过程宏集成测试工作区，覆盖结构体、枚举、泛型、生命周期与辅助属性 |
+
+## 核心 API 概览
+
+| 类型 / Feature | 作用 | 说明 |
+| --- | --- | --- |
+| `Parse::new` | 解析结构体或枚举的 `TokenStream` | 自动提取泛型、生命周期、可见性与辅助属性 |
+| `Generator::impl_for` | 开启 `impl Trait for Type` 代码块 | 自动复制泛型参数与 `where` 约束 |
+| `FnBuilder` | 声明函数签名、参数与函数体 | 支持 `self`、`&self`、`&mut self` 及自定义接收者 |
+| `StreamBuilder` | 类型化 Token 流累加器 | 以类型检查的构建器调用替代 `quote!` 模板 |
+| `Error` | 带源码位置的宏诊断错误 | 通过 `into_token_stream()` 直接输出 `compile_error!` |
+| `feature: proc-macro2` | 可选 `proc-macro2` 桥接 | 默认关闭以保持零必需依赖 |
+
+## 快速示例
+
+```rust
+use virtue::prelude::*;
+
+#[proc_macro_derive(YourDerive, attributes(some))]
+pub fn derive_your_derive(input: TokenStream) -> TokenStream {
+    derive_inner(input).unwrap_or_else(|e| e.into_token_stream())
+}
+
+fn derive_inner(input: TokenStream) -> Result<TokenStream> {
+    let parse = Parse::new(input)?;
+    let (mut generator, body) = parse.into_generator();
+    if let Body::Struct(_s) = body {
+        generator
+            .impl_for("YourTrait")?
+            .generate_fn("your_fn")
+            .with_self_arg(FnSelfArg::RefSelf)
+            .body(|fn_body| {
+                fn_body.push_parsed("println!(\"Hello world\");")?;
+                Ok(())
+            })?;
+    }
+    generator.finish()
+}
+```

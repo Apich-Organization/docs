@@ -1,0 +1,63 @@
+---
+title: "技术栈架构与项目图谱"
+description: "了解 Apich Organization 七个维护项目之间的协同关系、权威文档地址与选型建议。"
+---
+
+Apich Organization 维护着一组相互配合的系统级、科学计算与安全工具。各仓库保持清晰的边界，并通过稳定的 ABI（Cargo Crate、C/C++ 头文件、LLVM 插件或独立工具链）对外提供能力。
+
+## 项目总览表
+
+| 项目 | 分类 | 语言 | 许可证 | 权威完整文档 | 官网项目页 |
+| --- | --- | --- | --- | --- | --- |
+| **dtact** | 运行时 | Rust, C, C++ | MIT OR Apache-2.0 | [docs.rs/dtact](https://docs.rs/dtact) | [apich.org/projects/dtact](https://apich.org/projects/dtact/) |
+| **ensia** | 安全 | C++, LLVM IR | AGPL-3.0-only | [GitHub README](https://github.com/Apich-Organization/ensia#usage--integration) | [apich.org/projects/ensia](https://apich.org/projects/ensia/) |
+| **bincode-next** | 序列化 | Rust | MIT OR Apache-2.0 | [docs.rs/bincode-next](https://docs.rs/bincode-next) | [apich.org/projects/bincode](https://apich.org/projects/bincode/) |
+| **rssn** | 科学计算 | Rust, C, C++ | Apache-2.0 | [docs.rs/rssn](https://docs.rs/rssn) | [apich.org/projects/rssn](https://apich.org/projects/rssn/) |
+| **cargo-slide** | 工具链 | Rust, Typst | AGPL-3.0-or-later | [docs.rs/cargo-slide](https://docs.rs/cargo-slide) | [apich.org/projects/cargo-slide](https://apich.org/projects/cargo-slide/) |
+| **virtue** | 基础库 | Rust | MIT OR Apache-2.0 | [docs.rs/virtue-next](https://docs.rs/virtue-next) | [apich.org/projects/virtue](https://apich.org/projects/virtue/) |
+| **aevia** | 编程语言 | Aevia, Rust | Apache-2.0 | [aevia.apich.org](https://aevia.apich.org/) | [apich.org/projects/aevia](https://apich.org/projects/aevia/) |
+
+## 跨项目依赖关系
+
+```mermaid
+flowchart TB
+    subgraph CoreLibs["基础库"]
+        Virtue["virtue-next（过程宏派生构建器）"]
+        Bincode["bincode-next（二进制与 CBOR 编解码 + 模式指纹）"]
+        Virtue -->|"派生宏实现"| Bincode
+    end
+
+    subgraph ScienceStack["科学计算技术栈"]
+        RSSN["rssn（e-graph 符号、数值内核、JIT/GPU、仿真、C ABI）"]
+        Aevia["aevia（量纲类型语言 + LSP + 包注册中心）"]
+        Bincode -->|"KernelManifest 编解码"| RSSN
+        Bincode -->|".aevi v4 模块缓存"| Aevia
+        RSSN -->|"符号、数值与物理单位引擎"| Aevia
+    end
+
+    subgraph RuntimeSecurityTooling["运行时、安全与工具链"]
+        Dtact["dtact + dtact-util（有栈协程 + 异步 I/O + C ABI）"]
+        Ensia["ensia（LLVM 21+ 12 阶段混淆 Pass）"]
+        CargoSlide["cargo-slide（Typst + tiny-skia + WASM/PIV 加密）"]
+    end
+```
+
+## 选型建议
+
+<AccordionGroup>
+  <Accordion title="何时选择 dtact 而不是 Tokio 等无栈异步运行时？">
+    当业务需要**有栈协程（Fiber）**特性时选择 `dtact`：例如 C/C++ 代码需要跨越 FFI 边界挂起与恢复（`dtact.h`）、中高负载下的 Bag-of-Tasks（BoT）或并行批处理任务（P2P 网格偏转可避免热点核竞争），或者需要细粒度的 NUMA/CCX 亲和性与栈溢出金丝雀检查。如果你的负载以海量短连接 I/O 为主，`dtact-util` 也提供了 `tokio` 后端，可与 `native`（`io_uring`/IOCP/kqueue）后端通过 Feature 自由切换。
+  </Accordion>
+
+  <Accordion title="rssn 与 aevia 是什么关系？">
+    `rssn` 是面向 Rust（及 C/C++/Python/Julia/R）的科学计算库，提供 e-graph 符号引擎、数值内核、Cranelift JIT、`wgpu` GPU 加速与物理仿真求解器。`aevia` 则是构建在 `rssn` 之上的独立函数式语言，将物理量纲提升到静态类型系统中（`3 m + 2 s` 会在编译期报错），并提供专属 CLI、REPL、LSP、DAP 调试器与签名包注册中心。
+  </Accordion>
+
+  <Accordion title="为什么 Apich 同时维护 virtue-next 和 bincode-next？">
+    `bincode-next` 的派生宏 crate（`bincode_derive-next`）基于 `virtue` 生成 `Encode`、`Decode`、`BitPacked`、`Fingerprint`、`StaticSize` 与 `ZeroCopy` 实现，从而保持零必需依赖与极低的宏编译开销。维护 `virtue-next` 可确保两者在 Rust 2024 edition 与严格语义化版本控制上保持同步。
+  </Accordion>
+
+  <Accordion title="apich.org 与 docs.apich.org 的分工是什么？">
+    `apich.org` 是组织官网首页、项目目录、博客、研究/安全政策与 Open Collective 赞助主页；`docs.apich.org`（本站）则聚焦结构化的技术概览、架构解析与入门引导；而完整的 API 参考手册始终由 `docs.rs` 和 `aevia.apich.org` 承担。
+  </Accordion>
+</AccordionGroup>

@@ -1,0 +1,79 @@
+---
+title: "cargo-slide"
+description: "结合 Typst 排版与 60 FPS tiny-skia 原生 Rust 运行时的代码驱动演示文稿引擎。"
+---
+
+**cargo-slide** 将 [Typst](https://typst.app/) 排版与基于 `tiny-skia` 的原生 Rust 播放运行时相结合，无需浏览器或 Electron 即可实现 60 FPS 矢量幻灯片渲染。
+
+<Note>
+  完整 CLI 子命令参考、快捷键列表与 Rust 动画 Trait 文档，请访问 [docs.rs/cargo-slide](https://docs.rs/cargo-slide) 与 [GitHub README](https://github.com/Apich-Organization/cargo-slide)。
+</Note>
+
+<CardGroup cols={2}>
+  <Card title="完整 API 参考" icon="book" href="https://docs.rs/cargo-slide">
+    `cargo-slide`、`slide-core`、`slide-player` 与 `slide-theme` 的 docs.rs 文档。
+  </Card>
+  <Card title="官网项目主页" icon="globe" href="https://apich.org/projects/cargo-slide/">
+    交付格式、演讲者工具与 Open Collective 独立预算。
+  </Card>
+  <Card title="GitHub 仓库" icon="github" href="https://github.com/Apich-Organization/cargo-slide">
+    7 个 Crate 工作区、WYSIWYG 编辑器、通用播放器与示例。
+  </Card>
+</CardGroup>
+
+## 编译与交付流水线
+
+```mermaid
+flowchart LR
+    Typst["slides.typ + theme.typ + slide.typ"] -->|"Typst CLI -> SVG"| Core["slide-core（SlideDeck + SQL/DSL 图表 + 加密）"]
+    Core --> Binary["独立二进制（~14–15 MB）"]
+    Core --> Archive[".slide 归档（~1 MB LZMA2）-> slide-viewer"]
+    Core --> WASM["Leptos WASM 站点（零内联 JS）-> slide-web"]
+```
+
+### 三种交付格式
+
+| 格式 | 目标场景 | 典型体积 | 运行时依赖 |
+| --- | --- | --- | --- |
+| **独立二进制** | 受信任设备上的正式演讲 | ~14–15 MB | 无（完全自包含） |
+| **`.slide` 归档** | 通过邮件、聊天或 U 盘分享 | ~1 MB（LZMA2） | `slide-viewer` |
+| **WebAssembly CSR** | 在线演示与静态网页嵌入 | 静态 HTML + WASM | 任意现代浏览器 |
+
+## 工作区结构
+
+| Crate | 职责 |
+| --- | --- |
+| `crates/slide-core/` | 幻灯片模型（`SlideDeck`、`Slide`、`Hotspot`、`StepFragment`）、Typst/SVG 管线、SQL/DSL 引擎与加密封装 |
+| `crates/slide-player/` | 60 FPS `tiny-skia` / `minifb` 原生运行时、13 种转场、4 种白板画笔、激光笔、音频混音与防转储/反调试 |
+| `crates/slide-theme/` | 内置主题、配色方案、画布比例与 Typst 宏辅助库 |
+| `crates/cargo-slide/` | Cargo 子命令 CLI（`init`、`edit`、`run`、`dev`、`check`、`build`、`pack`、`export`、`serve`、`cross`） |
+| `crates/slide-viewer/` | 通用桌面播放器，支持一键安装系统文件关联（`.desktop`、`.app`、Windows 注册表） |
+| `crates/slide-editor/` | Typora 风格多窗口所见即所得桌面编辑器，支持画布内联编辑、大纲侧边栏、讲稿配速与健康审计 |
+| `crates/slide-web/` | 纯 Rust Leptos WebAssembly CSR 播放器，支持客户端解密与 TTL `sessionStorage` 令牌 |
+
+## 核心特性
+
+- **演讲者工具**：4 种白板画笔（`Pen`、`Highlighter`、`Neon`、`Arrow`）、14 色调色板、激光笔、音频 DSP 混音、13 种内置转场与 `#step` 分步显现。
+- **交互式 SQL 图表与 HUD 检查器**：直接在 Typst 中查询 `.csv`、`.json` 或 `.db`（SQLite）数据；播放时点击图表即可切换图形或应用变换（`TOP 5`、`CUM`、`% SHARE`、`MA3`）并导出 CSV。
+- **纵深防御加密**：支持 YubiKey PIV 硬件令牌（`9d`/`9c` 槽位）或软件 P-256 + AES-256-GCM 密钥库（PBKDF2-HMAC-SHA512 / BIP-39 助记词）、纯内存零落盘解包（`mlock` / `VirtualLock`）、反调试检测与退出时 `Zeroize` 擦除。
+
+## 快速示例
+
+<CodeGroup>
+```typst Typst SQL 图表 (slides.typ)
+#chart(
+  data: "assets/telemetry.db",
+  sql: "SELECT service, p99_latency FROM traces WHERE p99_latency > 50 ORDER BY p99_latency DESC",
+  type: "bar",
+  title: "High-Latency Microservices"
+)
+```
+
+```bash CLI 工作流
+cargo slide init my-talk
+cd my-talk
+cargo slide edit          # 所见即所得桌面编辑器
+cargo slide run           # 60 FPS 原生播放
+cargo slide pack --encrypt --auth passphrase -o talk.slide
+```
+</CodeGroup>

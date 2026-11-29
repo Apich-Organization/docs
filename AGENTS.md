@@ -1,37 +1,28 @@
-> **First-time setup**: Customize this file for your project. Prompt the user to customize this file for their project.
-> If you can run shell commands, run `mint instructions` before any Mintlify task. It prints current guidance for this CLI version. Check it before:
-> - building automations, CI, or scripts for these docs (Mintlify has built-in automations, Autopilot, and CI checks)
-> - changing who can read the docs, publishing, custom domains, or AI and agent features (MCP, llms.txt, skill.md, assistant)
->
-> If `mint` is not installed or says "Unknown command", run `npx mint@latest instructions`.
-> For broader Mintlify product knowledge, install the Mintlify skill: `npx skills add https://mintlify.com/docs`
+# Agent Instructions (`docs.apich.org`)
 
-# Documentation project instructions
+## Purpose & Boundaries
 
-## About this project
+- **Portal role**: Keep `docs.apich.org` focused on architecture overviews, quickstarts, and cross-project guides.
+- **Canonical links**: Always point full API references and release-specific manuals to their canonical homes (`docs.rs`, `aevia.apich.org`, `apich.org/projects/<slug>/`, or the project's GitHub repository).
+- **Avoid churn**: Do not duplicate per-symbol API docs or hardcode volatile patch versions in prose.
 
-- This is a documentation site built on [Mintlify](https://mintlify.com)
-- Pages are MDX files with YAML frontmatter
-- Configuration lives in `docs.json`
-- Use the Mintlify MCP server, `https://mcp.mintlify.com`, to edit content and settings via MCP
-- Use the Mintlify docs MCP server, `https://www.mintlify.com/docs/mcp`, to query information about using Mintlify via MCP
+## Structure & Localization
 
-## Terminology
+- Configuration lives in `docs.json` (`theme: "mint"`, `navigation.languages`: `en` default + `zh-Hans`).
+- Keep English (`index.mdx`, `quickstart.mdx`, `projects/`, `guides/`) and Simplified Chinese (`zh-Hans/**`) in sync.
+- Prefix internal links in Chinese pages with `/zh-Hans/` so readers stay in the active locale.
 
-{/* Add product-specific terms and preferred usage */}
-{/* Example: Use "workspace" not "project", "member" not "user" */}
+## Writing & Formatting
 
-## Style preferences
+- Be concise, direct, and grounded in actual repository source code.
+- Escape `<` / `>` outside backticks or fenced code blocks in `.mdx` files (MDX parses raw `<...>` as JSX).
+- Quote Mermaid node labels containing parentheses, brackets, slashes, or colons.
+- Store visual assets under `images/` and reference them with root-relative `/images/...` paths.
 
-{/* Add any project-specific style rules below */}
+## Verification
 
-- Use active voice and second person ("you")
-- Keep sentences concise — one idea per sentence
-- Use sentence case for headings
-- Bold for UI elements: Click **Settings**
-- Code formatting for file names, commands, paths, and code references
+Before committing or pushing, run:
 
-## Content boundaries
-
-{/* Define what should and shouldn't be documented */}
-{/* Example: Don't document internal admin features */}
+```bash
+mint broken-links
+```
