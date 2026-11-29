@@ -151,6 +151,10 @@
           {
             "label": "RSS feed",
             "href": "https://apich.org/blog/feed.xml"
+          },
+          {
+            "label": "Community forum",
+            "href": "https://forum.apich.org/"
           }
         ]
       }
