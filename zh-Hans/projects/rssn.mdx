@@ -6,7 +6,7 @@ description: "Rust 开源科学计算库：e-graph 符号代数、量纲类型�
 **rssn** 将符号计算机代数、任意精度数值内核与多物理场仿真统一在同一套 Rust API 之下——其核心思想是：**每一次符号运算都是一次恒等变换**。
 
 <Note>
-  完整算子目录、数值边界说明以及 C/C++/Python/Julia/R 绑定文档，请访问 [docs.rs/rssn](https://docs.rs/rssn)、[ARCHITECTURE.md](https://github.com/Apich-Organization/rssn/blob/v0.3/ARCHITECTURE.md) 与 [docs/NUMERICS.md](https://github.com/Apich-Organization/rssn/blob/v0.3/docs/NUMERICS.md)。
+  完整算子目录、数值边界说明以及 C/C++/Python/Julia/R 绑定文档，请访问 [docs.rs/rssn](https://docs.rs/rssn)、[ARCHITECTURE.md](https://github.com/Apich-Organization/rssn/blob/main/ARCHITECTURE.md)、[docs/NUMERICS.md](https://github.com/Apich-Organization/rssn/blob/main/docs/NUMERICS.md) 与 [docs/SYMBOLIC_REASONING.md](https://github.com/Apich-Organization/rssn/blob/main/docs/SYMBOLIC_REASONING.md)。
 </Note>
 
 <CardGroup cols={2}>
@@ -43,11 +43,11 @@ flowchart TB
 | --- | --- |
 | `src/graph/` | 领域无关 e-graph 引擎、并查集 e-class、开放算子注册表、假设系统与 `graph::dim` |
 | `src/rules/` | 分领域规则集（`arith`、`calculus`、`poly`、`solve`、`ode`、`pde`、`holonomic`、`lie`、`physics`、`numeric`） |
-| `src/kernels/` | 基于 `f64`/`ndarray` 的数值算法及任意精度 `kernels::mp`（最高约 9,800 位十进制精度） |
+| `src/kernels/` | 基于 `f64`/`ndarray` 的数值算法（含 x86_64 AVX2/AVX-512、AArch64 NEON 与运行时 RISC-V V SIMD 分派）及任意精度 `kernels::mp`（最高约 9,800 位十进制精度） |
 | `src/backend/` | SSA Tape IR（反向自动微分与区间）、Cranelift JIT（`jit`）、LIR 与 `wgpu`（`f32` 与双单精度 `f64`） |
 | `src/sim/` | 位于恒等引擎之外的时间步进与场求解器，统一通过 `sim::scenario::run` 调用 |
 | `src/io/` & `src/dim/` | 文本、LaTeX、Typst、绘图、`.npy`、`DataFrame`、Parquet、HDF5、NetCDF 及 CODATA/SI/Planck 单位制 |
-| `src/kernel/` & `src/ffi/` | 确定性 `KernelManifest`、动态 `Value` ABI、`plugin-cdylib` 与 `cbindgen` 头文件（`rssn.h`、`rssn.hpp`） |
+| `src/kernel/` & `src/ffi/` | 确定性 6,373 算子 `KernelManifest`、动态 `Value` ABI、`plugin-cdylib` 与 `cbindgen` 头文件（`rssn.h`、`rssn.hpp`） |
 
 ## Cargo Feature
 
@@ -82,4 +82,17 @@ fn main() -> Result<(), ComputeError> {
     assert_eq!(n.value, Some(1.0));
     Ok(())
 }
+```
+
+## 符号推理与多语言绑定
+
+- **证明与判断检查器**：`ProofContext` 与 `assuming` 将带槽 e-graph、命题图和证明 DAG 连接起来，可验证作用域定理、多项式符号（`prove_poly_sign`）、平方和证书以及 Fubini/Tonelli 积分换序（`check_interchange`）。
+- **四语言宿主机 SDK**：Python（`pip install rssn`）、Julia（`bindings/julia` 附带 `Artifacts.toml`）、R（`bindings/r`）与 C/C++（`rssn.h` / `rssn.hpp`）共用同一套 C 值 ABI、`KernelManifest` 与 82 项一致性测试集。
+
+```python
+import rssn
+
+s = rssn.Session()
+x = s.sym("x")
+print(s.compute(rssn.diff(rssn.sin(x) * rssn.cos(x), x)).text)  # cos(2*x)
 ```

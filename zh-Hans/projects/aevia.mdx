@@ -79,3 +79,9 @@ fn main(): IO Unit = do
 ```
 
 `fall_time` 要求输入长度量纲 `Real[L]` 并返回时间量纲 `Real[T]`；`sqrt(2 * h / g)` 在调用 `approx` 显式转为浮点数之前始终保持符号精确形式。
+
+## 语言特性与编辑器生态
+
+- **符号推理与契约**：作用域 `assuming` 块、`Prop`、`@predicate`、`@theorem` 与可调用 `@contract` 条件在 AST 解释器和 Core IR 之间共享证明上下文，并通过 `prove_report` 解释未决目标。
+- **集合与单位系统**：Prelude 内置持久化有序映射 `Map<k, v>` 与集合 `Set<a>`，支持按上下文识别英寸 `in`、`%`、IEC 比特/字节前缀、精确有理数仿射温度换算与符号 π 角度换算。
+- **离线手册与编辑器**：双语教程、架构手册与语言规范均支持完全离线渲染 Mermaid 图表；`aevia doc` 可为本地或已缓存依赖生成独立 HTML 索引。官方维护 VS Code、JetBrains、Zed、Emacs 与 Tree-sitter 扩展包。

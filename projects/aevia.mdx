@@ -79,3 +79,9 @@ fn main(): IO Unit = do
 ```
 
 `fall_time` requires a length `Real[L]` and returns a time `Real[T]`. `sqrt(2 * h / g)` stays exact symbolically until `approx` explicitly converts it to floating-point.
+
+## Language Highlights & Editor Ecosystem
+
+- **Reasoning & contracts**: Scoped `assuming` blocks, `Prop`, `@predicate`, `@theorem`, and callable `@contract` conditions share a proof context across the AST interpreter and Core IR, with `prove_report` diagnostics for unresolved goals.
+- **Collections & units**: Persistent ordered `Map<k, v>` and `Set<a>` ship in the Prelude alongside contextual inches (`in`), `%`, IEC bit/byte prefixes, exact rational affine temperature conversions, and symbolic π angle conversions.
+- **Offline manuals & editors**: The bilingual book, architecture manual, and specification render Mermaid diagrams offline; `aevia doc` builds standalone HTML indexes for local and cached packages. Editor packages are maintained for VS Code, JetBrains, Zed, Emacs, and Tree-sitter.

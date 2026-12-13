@@ -26,7 +26,7 @@ description: "非抢占式有栈协程运行时，基于无锁 ContextPool、P2P
 
 ## 架构与核心设计
 
-与将 async 函数编译为无栈状态机不同，`dtact` 为每个任务从预分配的无锁 `ContextPool` 内存池中划分独立栈，并通过针对 `x86_64`、`AArch64` 与 `RISC-V` 手写的汇编上下文切换器进行调度。
+与将 async 函数编译为无栈状态机不同，`dtact` 为每个任务从预分配的无锁 `ContextPool` 内存池中划分独立栈，并通过针对 `x86_64`、`AArch64`（含统一 BTI/PAC 支持）、`RISC-V` 与 `LoongArch` 手写的汇编上下文切换器进行调度。
 
 ```mermaid
 flowchart TB
@@ -34,7 +34,7 @@ flowchart TB
     Pool -->|"Future 零拷贝置于协程栈"| WorkerA["Worker A（本地邮箱）"]
     WorkerA -->|"邮箱满 -> 偏转"| Mesh["P2P 网格拓扑（SameCore / SameCCX / SameNUMA / Any）"]
     Mesh --> WorkerB["Worker B（邻近缓存域）"]
-    WorkerA --> Switcher["汇编上下文切换器（x86_64 · AArch64 · RISC-V）"]
+    WorkerA --> Switcher["汇编上下文切换器（x86_64 · AArch64 · RISC-V · LoongArch）"]
     Switcher --> Util["dtact-util（native io_uring/IOCP/kqueue · tokio · sync）"]
 ```
 
@@ -49,7 +49,7 @@ flowchart TB
 | Crate / 路径 | 职责 |
 | --- | --- |
 | `src/dta_scheduler.rs` | 去中心化 P2P 网格调度器、有界无锁邮箱与工作偏转逻辑 |
-| `src/context_switch.rs` | `x86_64`、`AArch64`、`RISC-V` 手写汇编切换器（含浮点/非浮点与跨线程变体） |
+| `src/context_switch.rs` | `x86_64`、`AArch64`（含 BTI/PAC）、`RISC-V`、`LoongArch` 手写汇编切换器（含浮点/非浮点与跨线程变体） |
 | `src/memory_management.rs` | 无锁 `ContextPool` 内存池、Future 零拷贝放置与栈溢出金丝雀保护 |
 | `src/future_bridge.rs` & `src/c_ffi.rs` | Rust `Future` 轮询桥接与 `cbindgen` 生成的 C/C++ FFI（`dtact.h`、`dtact.hpp`） |
 | `dtact-macros/` | `#[dtact_init]`、`#[task]` 与 `#[export_fiber]` 过程宏 |

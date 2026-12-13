@@ -6,7 +6,7 @@ description: "Open-source scientific computing library for Rust: e-graph compute
 **rssn** unifies symbolic computer algebra, arbitrary-precision numerical kernels, and multi-physics simulations behind one Rust API — built around the idea that **every symbolic operation is an identity transformation**.
 
 <Note>
-  For the full operator catalog, numerical coverage caveats, and C/C++/Python/Julia/R binding guides, see [docs.rs/rssn](https://docs.rs/rssn), [ARCHITECTURE.md](https://github.com/Apich-Organization/rssn/blob/v0.3/ARCHITECTURE.md), and [docs/NUMERICS.md](https://github.com/Apich-Organization/rssn/blob/v0.3/docs/NUMERICS.md).
+  For the full operator catalog, numerical coverage caveats, and C/C++/Python/Julia/R binding guides, see [docs.rs/rssn](https://docs.rs/rssn), [ARCHITECTURE.md](https://github.com/Apich-Organization/rssn/blob/main/ARCHITECTURE.md), [docs/NUMERICS.md](https://github.com/Apich-Organization/rssn/blob/main/docs/NUMERICS.md), and [docs/SYMBOLIC_REASONING.md](https://github.com/Apich-Organization/rssn/blob/main/docs/SYMBOLIC_REASONING.md).
 </Note>
 
 <CardGroup cols={2}>
@@ -43,11 +43,11 @@ flowchart TB
 | --- | --- |
 | `src/graph/` | Domain-free e-graph engine, union-find e-classes, open operator registry, assumptions, and `graph::dim` |
 | `src/rules/` | Modular domain rule sets (`arith`, `calculus`, `poly`, `solve`, `ode`, `pde`, `holonomic`, `lie`, `physics`, `numeric`) |
-| `src/kernels/` | Plain numeric algorithms on `f64`/`ndarray` plus arbitrary-precision `kernels::mp` (up to ~9,800 decimal digits) |
+| `src/kernels/` | Plain numeric algorithms on `f64`/`ndarray` (with x86_64 AVX2/AVX-512, AArch64 NEON, and runtime RISC-V V SIMD) plus arbitrary-precision `kernels::mp` (up to ~9,800 decimal digits) |
 | `src/backend/` | SSA tape IR (reverse autodiff + intervals), Cranelift JIT (`jit`), LIR, and `wgpu` (`f32` + double-single `f64`) |
 | `src/sim/` | Time-stepping & field solvers outside the identity engine, exposed uniformly via `sim::scenario::run` |
 | `src/io/` & `src/dim/` | Text, LaTeX, Typst, plots, `.npy`, `DataFrame`, Parquet, HDF5, NetCDF; CODATA & SI/Planck unit systems |
-| `src/kernel/` & `src/ffi/` | Deterministic `KernelManifest`, dynamic `Value` ABI, `plugin-cdylib`, and `cbindgen` headers (`rssn.h`, `rssn.hpp`) |
+| `src/kernel/` & `src/ffi/` | Deterministic 6,373-operator `KernelManifest`, dynamic `Value` ABI, `plugin-cdylib`, and `cbindgen` headers (`rssn.h`, `rssn.hpp`) |
 
 ## Cargo Features
 
@@ -82,4 +82,17 @@ fn main() -> Result<(), ComputeError> {
     assert_eq!(n.value, Some(1.0));
     Ok(())
 }
+```
+
+## Symbolic Reasoning & Multi-Language Bindings
+
+- **Proof & judgment checker**: `ProofContext` and `assuming` connect the slotted e-graph, proposition graph, and proof DAG to verify scoped theorems, polynomial signs (`prove_poly_sign`), sum-of-squares certificates, and Fubini/Tonelli integral interchange (`check_interchange`).
+- **Four host SDKs**: Python (`pip install rssn`), Julia (`bindings/julia` with `Artifacts.toml`), R (`bindings/r`), and C/C++ (`rssn.h` / `rssn.hpp`) share the same C value ABI, `KernelManifest`, and 82 conformance test cases.
+
+```python
+import rssn
+
+s = rssn.Session()
+x = s.sym("x")
+print(s.compute(rssn.diff(rssn.sin(x) * rssn.cos(x), x)).text)  # cos(2*x)
 ```

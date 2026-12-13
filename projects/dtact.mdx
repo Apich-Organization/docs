@@ -26,7 +26,7 @@ description: "Non-preemptive, stackful coroutine runtime with a lock-free Contex
 
 ## Architecture & Core Design
 
-Instead of compiling async functions into stackless state machines, `dtact` assigns each task its own stack from a pre-allocated, lock-free `ContextPool` arena and switches execution with hand-written assembly switchers for `x86_64`, `AArch64`, and `RISC-V`.
+Instead of compiling async functions into stackless state machines, `dtact` assigns each task its own stack from a pre-allocated, lock-free `ContextPool` arena and switches execution with hand-written assembly switchers for `x86_64`, `AArch64` (with unified BTI/PAC), `RISC-V`, and `LoongArch`.
 
 ```mermaid
 flowchart TB
@@ -34,7 +34,7 @@ flowchart TB
     Pool -->|"zero-copy future on fiber stack"| WorkerA["Worker A (local mailbox)"]
     WorkerA -->|"mailbox full -> deflect"| Mesh["P2P Mesh Topology (SameCore / SameCCX / SameNUMA / Any)"]
     Mesh --> WorkerB["Worker B (neighbouring cache domain)"]
-    WorkerA --> Switcher["Assembly Context Switcher (x86_64 · AArch64 · RISC-V)"]
+    WorkerA --> Switcher["Assembly Context Switcher (x86_64 · AArch64 · RISC-V · LoongArch)"]
     Switcher --> Util["dtact-util (native io_uring/IOCP/kqueue · tokio · sync)"]
 ```
 
@@ -49,7 +49,7 @@ flowchart TB
 | Crate / Path | Role |
 | --- | --- |
 | `src/dta_scheduler.rs` | Decentralized P2P mesh scheduler, bounded lock-free mailboxes, and deflection logic |
-| `src/context_switch.rs` | Hand-written assembly switchers (`x86_64`, `AArch64`, `RISC-V`, float/no-float, cross-thread) |
+| `src/context_switch.rs` | Hand-written assembly switchers (`x86_64`, `AArch64` with BTI/PAC, `RISC-V`, `LoongArch`, float/no-float, cross-thread) |
 | `src/memory_management.rs` | Lock-free `ContextPool` arena, zero-copy future placement, and stack canary guards |
 | `src/future_bridge.rs` & `src/c_ffi.rs` | Rust `Future` polling bridge and `cbindgen` C/C++ FFI (`dtact.h`, `dtact.hpp`) |
 | `dtact-macros/` | `#[dtact_init]`, `#[task]`, and `#[export_fiber]` procedural macros |
