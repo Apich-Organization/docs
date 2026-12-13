@@ -61,6 +61,19 @@ flowchart LR
 | `serde` | No | `bincode_next::serde::*` entry points and `#[bincode(with_serde)]` field routing |
 | `async-fiber` | No | Zero-cost async decoding via Unified Fiber-backed Async (UFA) |
 
+## Configuration Builders & Wire Modes
+
+| Builder / Method | Effect |
+| --- | --- |
+| `config::standard()` | Variable-length integer encoding, little-endian, no size limit |
+| `config::legacy()` | `bincode` 1.x compatible layout (fixint, little-endian) for migration |
+| `.with_bit_packing()` | Packs consecutive `#[bincode(bits = N)]` fields sub-byte (`PACKED_MAX_SIZE`) |
+| `.with_fingerprint()` | Prefixes a 64-bit hash of field names, types, order, and configuration |
+| `.with_cbor_format()` / `.with_deterministic_cbor()` | Switches wire format to RFC 8949 CBOR (with canonical sorting) |
+| `.with_limit::<N>()` | Enforces a strict byte allocation ceiling during decoding |
+
+`bincode-next` is verified with Miri, Loom, property-based tests, and a cross-version compatibility suite against `bincode` 1.x and 2.x.
+
 ## Quick Example
 
 <CodeGroup>

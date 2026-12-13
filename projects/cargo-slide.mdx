@@ -57,6 +57,16 @@ flowchart LR
 - **Interactive SQL Charts & HUD Inspector**: Query `.csv`, `.json`, or `.db` (SQLite) datasets directly in Typst markup (`sql:` or `dsl:`); click any chart during playback to switch chart types or apply transforms (`TOP 5`, `CUM`, `% SHARE`, `MA3`) and export CSV.
 - **Defense-in-Depth Encryption**: Supports YubiKey PIV hardware tokens (`9d`/`9c` slots) or software P-256 + AES-256-GCM keystores (PBKDF2-HMAC-SHA512 / BIP-39 mnemonic), zero-disk RAM unpacking (`mlock` / `VirtualLock`), anti-debug checks, and `Zeroize` drop guards.
 
+## CLI Subcommands
+
+| Command | Purpose |
+| --- | --- |
+| `cargo slide init` / `edit` | Scaffold a five-file deck or launch the multi-window WYSIWYG `slide-editor` |
+| `cargo slide run` / `dev` | Play natively at 60 FPS or watch files with live Typst recompilation |
+| `cargo slide check` / `build` | Audit pacing/links/assets or compile a standalone ~14–15 MB binary |
+| `cargo slide pack` / `export` | Package a ~1 MB LZMA2 `.slide` archive (optionally encrypted) or WASM bundle |
+| `cargo slide serve` / `cross` | Serve WASM locally (with TTL `sessionStorage` auth) or cross-compile targets |
+
 ## Quick Example
 
 <CodeGroup>

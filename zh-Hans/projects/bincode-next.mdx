@@ -61,6 +61,19 @@ flowchart LR
 | `serde` | 否 | `bincode_next::serde::*` 入口及 `#[bincode(with_serde)]` 字段桥接 |
 | `async-fiber` | 否 | 基于 Unified Fiber-backed Async (UFA) 的零开销异步解码 |
 
+## 配置构建器与线缆格式
+
+| 构建器 / 方法 | 作用 |
+| --- | --- |
+| `config::standard()` | 变长整数编码、小端序、无大小上限 |
+| `config::legacy()` | 兼容 `bincode` 1.x 布局（定长整数、小端序），便于迁移 |
+| `.with_bit_packing()` | 将连续 `#[bincode(bits = N)]` 字段按位打包（`PACKED_MAX_SIZE`） |
+| `.with_fingerprint()` | 在负载前写入涵盖字段名、类型、顺序与配置的 64 位哈希 |
+| `.with_cbor_format()` / `.with_deterministic_cbor()` | 切换为 RFC 8949 CBOR 线缆格式（支持规范排序确定性模式） |
+| `.with_limit::<N>()` | 在解码阶段强制执行严格的内存分配上限 |
+
+`bincode-next` 通过 Miri、Loom、属性测试以及针对 `bincode` 1.x/2.x 的跨版本兼容性套件验证。
+
 ## 快速示例
 
 <CodeGroup>

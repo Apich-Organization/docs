@@ -59,6 +59,26 @@ flowchart TB
 
 Presets scale from **`low`** (fast compile, minimal bloat) through **`mid`** (recommended production balance) and **`high`** (all passes including CSM, Feistel constants, AntiHook, AntiDebug, FCO) up to **`max`** (512-bit SIMD lifting, nested 2-level CSM dispatch, 3-round wrappers).
 
+## Complete 15-Pass Suite
+
+| Pass ID | CLI Flag / Env | Mechanism |
+| --- | --- | --- |
+| `ANTIHOOK` | `-enable-antihook` / `ANTIHOOK=1` | Entry prologue guards, scattered in-flight CFG auditing, direct syscalls |
+| `ACDOBF` | `-enable-acdobf` / `ACDOBF=1` | Objective-C/Swift metadata scrambling & Fisher-Yates method shuffling |
+| `FCO` | `-enable-fco` / `FCO=1` | Runtime `dlopen`/`dlsym` or `GetProcAddress` import elimination |
+| `ADB` | `-enable-adb` / `ADB=1` | Raw syscall `TracerPid`, `prctl`, `DR0-7`, `EFLAGS.TF`/RDTSC probes |
+| `STRCRY` | `-enable-strcry` / `STRCRY=1` | Vernam OTP + Rijndael `GF(2^8)` stubs with exit memory zeroization |
+| `CONSTENC` | `-enable-constenc` / `CONSTENC=1` | Two-phase MBA k-share, 4-round Feistel, and `%adb.tok` entanglement |
+| `SUBOBF` | `-enable-subobf` / `SUBOBF=1` | Algebraic and rotate-identity instruction substitution |
+| `MBAOBF` | `-enable-mbaobf` / `MBAOBF=1` | 42 multivariate non-linear MBA identities over `Z/(2^n)Z` + barriers |
+| `SPLIT` | `-enable-splitobf` / `SPLIT=1` | Basic-block slicing across MBA boundaries + stack confusion |
+| `BCF` | `-enable-bcfobf` / `BCF=1` | Hardware opaque predicates (`CPUID`, `RDTSC`, `CNTPCT_EL0`) |
+| `CSM` | `-enable-csmobf` / `CSM=1` | Q32 fixed-point logistic-map Chaos State Machine (`2³²` states) |
+| `CFF` | `-enable-cffobf` / `CFF=1` | Branchless algebraic control-flow flattening fallback |
+| `VOBF` | `-enable-vobf` / `VOBF=1` | 128/256/512-bit SIMD lifting + `shufflevector` permutations |
+| `INDIBRAN` | `-enable-indibran` / `INDIBRAN=1` | Knuth golden-ratio hashed jump tables + Newton-Raphson inverse |
+| `FUNCWRA` | `-enable-funcwra` / `FUNCWRA=1` | Polymorphic proxy trampolines (`ArgShuffle`, `RetMask`, `noinline optnone`) |
+
 ## Benchmarks
 
 <Frame caption="Mean binary code size expansion under the max profile across 8 cryptographic domains (5.6× PQC to 103.6× asymmetric PKC).">

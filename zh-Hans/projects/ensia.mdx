@@ -59,6 +59,26 @@ flowchart TB
 
 内置预设涵盖 **`low`**（低膨胀、快编译）、**`mid`**（推荐生产平衡档）、**`high`**（全 Pass 高强度）及 **`max`**（512 位 SIMD 提升、两级嵌套 CSM 调度与 3 层函数包装）。
 
+## 完整 15 个 Pass 套件
+
+| Pass ID | CLI 参数 / 环境变量 | 保护机制 |
+| --- | --- | --- |
+| `ANTIHOOK` | `-enable-antihook` / `ANTIHOOK=1` | 入口序言守卫、分散式运行期 CFG 审计与直接系统调用 |
+| `ACDOBF` | `-enable-acdobf` / `ACDOBF=1` | Objective-C/Swift 元数据混淆与 Fisher-Yates 方法洗牌 |
+| `FCO` | `-enable-fco` / `FCO=1` | 运行时 `dlopen`/`dlsym` 或 `GetProcAddress` 动态解析，消除导入表 |
+| `ADB` | `-enable-adb` / `ADB=1` | 原始系统调用检查 `TracerPid`、`prctl`、硬件调试寄存器 `DR0-7` 与 TF/RDTSC 探针 |
+| `STRCRY` | `-enable-strcry` / `STRCRY=1` | Vernam OTP + Rijndael `GF(2^8)` 内联解密桩及函数返回清零 |
+| `CONSTENC` | `-enable-constenc` / `CONSTENC=1` | 两阶段 MBA k-share、4 轮 Feistel 与 `%adb.tok` 动态纠缠 |
+| `SUBOBF` | `-enable-subobf` / `SUBOBF=1` | 代数恒等式与循环移位指令替换 |
+| `MBAOBF` | `-enable-mbaobf` / `MBAOBF=1` | 环 `Z/(2^n)Z` 上 42 条多元非线性 MBA 恒等式与状态上下文屏障 |
+| `SPLIT` | `-enable-splitobf` / `SPLIT=1` | 跨 MBA 表达式边界切片基本块并制造栈布局混淆 |
+| `BCF` | `-enable-bcfobf` / `BCF=1` | 硬件不透明谓词（`CPUID`、`RDTSC`、`CNTPCT_EL0`） |
+| `CSM` | `-enable-csmobf` / `CSM=1` | Q32 定点 Logistic 映射混沌状态机（`2³²` 状态空间） |
+| `CFF` | `-enable-cffobf` / `CFF=1` | 无分支代数控制流平坦化回退路径 |
+| `VOBF` | `-enable-vobf` / `VOBF=1` | 128/256/512 位 SIMD 向量空间提升与 `shufflevector` 置换 |
+| `INDIBRAN` | `-enable-indibran` / `INDIBRAN=1` | Knuth 黄金比例乘法哈希加密跳转表与 Newton-Raphson 模逆解码 |
+| `FUNCWRA` | `-enable-funcwra` / `FUNCWRA=1` | 多态代理跳板（参数洗牌、返回值掩码、`noinline optnone`） |
+
 ## 基准测试
 
 <Frame caption="max 预设下 8 个密码学域的平均代码体积膨胀倍数（从后量子密码 5.6× 到非对称公钥 103.6×）。">

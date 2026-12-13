@@ -53,6 +53,12 @@ flowchart LR
 | `Error` | 带源码位置的宏诊断错误 | 通过 `into_token_stream()` 直接输出 `compile_error!` |
 | `feature: proc-macro2` | 可选 `proc-macro2` 桥接 | 默认关闭以保持零必需依赖 |
 
+## 处理结构体、枚举与属性
+
+- **结构体字段**：匹配 `Body::Struct(s)` 并检查 `s.fields`（`Fields::Tuple`、`Fields::Struct`、`Fields::Unit`），按字段生成序列化、哈希或校验代码。
+- **枚举变体**：匹配 `Body::Enum(e)` 并遍历 `e.variants`，生成覆盖全部分支的 `match` 表达式及变体索引/判别式处理。
+- **辅助属性**：通过 `FromAttribute` 或检查结构体、变体与字段上的 `attributes`，配合带源码定位的 `Error::custom_at(...)` 报错。
+
 ## 快速示例
 
 ```rust

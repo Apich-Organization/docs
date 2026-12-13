@@ -57,6 +57,16 @@ flowchart LR
 - **交互式 SQL 图表与 HUD 检查器**：直接在 Typst 中查询 `.csv`、`.json` 或 `.db`（SQLite）数据；播放时点击图表即可切换图形或应用变换（`TOP 5`、`CUM`、`% SHARE`、`MA3`）并导出 CSV。
 - **纵深防御加密**：支持 YubiKey PIV 硬件令牌（`9d`/`9c` 槽位）或软件 P-256 + AES-256-GCM 密钥库（PBKDF2-HMAC-SHA512 / BIP-39 助记词）、纯内存零落盘解包（`mlock` / `VirtualLock`）、反调试检测与退出时 `Zeroize` 擦除。
 
+## CLI 子命令
+
+| 命令 | 用途 |
+| --- | --- |
+| `cargo slide init` / `edit` | 创建五文件演示工程或启动多窗口所见即所得 `slide-editor` |
+| `cargo slide run` / `dev` | 原生 60 FPS 播放或监听文件改动并实时重编译 Typst |
+| `cargo slide check` / `build` | 审计节奏/链接/资源健康度或编译约 14–15 MB 独立可执行文件 |
+| `cargo slide pack` / `export` | 打包约 1 MB LZMA2 `.slide` 归档（可选加密）或 WASM 产物 |
+| `cargo slide serve` / `cross` | 本地托管 WASM 播放器（支持 `sessionStorage` 会话令牌）或交叉编译 |
+
 ## 快速示例
 
 <CodeGroup>

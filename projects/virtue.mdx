@@ -53,6 +53,12 @@ flowchart LR
 | `Error` | Spanned macro diagnostic | Converts directly to `compile_error!` via `into_token_stream()` |
 | `feature: proc-macro2` | Optional `proc-macro2` bridge | Disabled by default for zero required dependencies |
 
+## Handling Structs, Enums, and Attributes
+
+- **Struct fields**: Match `Body::Struct(s)` and inspect `s.fields` (`Fields::Tuple`, `Fields::Struct`, `Fields::Unit`) to emit field-by-field serialization, hashing, or validation logic.
+- **Enum variants**: Match `Body::Enum(e)` and iterate `e.variants` to generate exhaustive `match` arms with variant indices or discriminant handling.
+- **Helper attributes**: Implement `FromAttribute` or inspect `attributes` on structs, variants, and fields with span-accurate `Error::custom_at(...)` diagnostics.
+
 ## Quick Example
 
 ```rust
