@@ -1,0 +1,137 @@
+---
+title: "rssn 嵌入、语言绑定与构建"
+description: "rssn 嵌入内核（清单、动态 ABI、回调、插件）、C ABI、Python/Julia/C++/R 绑定，以及 Bazel/Cargo 构建与发布流程。"
+---
+
+`rssn` 暴露两个共享图、算子表与量纲存储的嵌入模块：`rssn::kernel`（清单、动态值、签名、插件、编解码、结构化结果）与 `rssn::dim`（量纲项、单位注册表、物理常数）。
+
+## 算子标识与清单
+
+算子由 `OpDescriptor` 描述一次，并派生为：
+
+- `Signature`（声明的、来自 `signatures.overlay.json` 的，或从重放见证推断的），
+- `OpKey` — `(rule_set, name, signature_hash)` — 跨构建与注册顺序稳定，
+- 确定性 `KernelManifest` 中的 `OpInfo`。
+
+```rust
+let session = rssn::Session::new();
+let manifest = session.manifest();
+let sin = manifest.op("sin").expect("sin is a core operator");
+let key = &sin.keys[0]; // 以 (manifest_hash, key) 为缓存键
+```
+
+每个 `OpInfo` 字段都被填充：`category` 缺省回退到规则集名；`since` 在未记录时为空（应理解为“未记录”而非“未发布”，是否稳定由 `stability` 表示）；`doc` / `doc_source` / `doc_path` 遵循文档来源规则。`tests/manifest_completeness.rs` 会在算子违反这些不变量时失败。
+
+0.3.1 清单覆盖 **6,373 个算子**：4,608 个源码声明、1,179 个经审核签名与 586 个重放见证。每个 `num_*` 算子都必须有声明；`bazel run //:signature_audit` 检查目录。
+
+### 编解码与确定性
+
+`kernel::codec` 是唯一把值转换为字节的地方，且始终使用 `bincode-next`：
+
+- `encode_binary` / `decode_binary` — 原生确定性 bincode-next 3.2，用于哈希与存储。
+- `encode_cbor` / `decode_cbor` — 确定性 CBOR，用于交换。
+- `digest` / `short_digest` — 对确定性编码计算 BLAKE3。
+
+`KernelManifest::to_json` 与 C ABI 的 JSON 访问器提供可检查的元数据与结果。
+
+## 调用算子与宿主回调
+
+宿主通过 `Session::call_value`、`call_key` 或 `call_ho` 调用算子。每个算子都需要类型化签名或 `DynamicReason`。
+
+- **宿主回调**通过能力作用域的回调库跨越内核边界。`CallCtx` 携带本次调用的回调引用；回调库在注册时快照具体签名。
+- **物理量纲**贯穿回调：归一化坐标与参考尺度在边界检查，结果恢复单位。
+- **结构化结果**携带命名字段、诊断与量纲元数据，而非原始元组。
+- **线程与句柄**：项属于创建它的会话。每线程使用独立会话，或跨线程使用 `TermRef`（`Copy + Send + Sync`）。
+
+## 插件
+
+- **动态插件**（`plugin-cdylib` 特性）通过 `kernel::cdylib` 把原生共享库加载进宿主进程。仅对可信库启用。
+- **算子注册**：`Session::register` 添加带类型化签名、量纲策略与文档的算子、谓词、蕴涵与交换规则。契约同时适用于固定与按名调用。
+- **语义契约**：每个算子声明输入/输出量纲与任何动态类型理由；`kernel::diag` 报告被拒绝的求值。
+
+## C ABI
+
+`src/ffi`（`term.rs`、`compute.rs`、`manifest.rs`）暴露句柄加 JSON / `bincode-next` 的 C ABI：
+
+- 每会话 `uint32_t` 项句柄，`rssn_term_apply`、`rssn_compute*`、`rssn_manifest_*`、`rssn_sim_run`。
+- 受保护入口在 `ffi` profile 下捕获展开的 panic 并返回 `RSSN_STATUS_PANIC`。
+- 头文件 `rssn.h` 与 `rssn.hpp` 由 `cbindgen` 生成；用 `bazel run //:refresh_headers` 重新生成。
+
+## 语言绑定
+
+四个客户端共享同一 C 值 ABI 与 82 个一致性用例：
+
+| 语言 | 加载方式 | 说明 |
+| --- | --- | --- |
+| Python | `import rssn` | `ctypes` 客户端；`pip install rssn`；保留超过 64 位的精确整数与有理数 |
+| Julia | `using RSSN` | `ccall` 客户端；通过 `Artifacts.toml` 解析发布产物 |
+| C++17 | `#include "rssn/ops.hpp"` | 基于 `rssn.h` 的仅头文件客户端；使用项时保持会话存活 |
+| R | `library(rssn)` | R 包；保留数组形状；宽整数使用 `value_integer_decimal` |
+
+```python
+from fractions import Fraction
+import rssn
+
+with rssn.Session() as s:
+    n = (1 << 95) + 1
+    q = Fraction(n, 7)
+    assert s.term(q).text == str(q)
+    assert s.compute(s.apply("add", n, 1)).text == str(n + 1)
+```
+
+入口：公式用 `compute`，独立请求用 `compute_all`，原生张量/记录/回调/求解器句柄用 `call_value`，物理量通过配置启用量纲。ABI 契约位于 `bindings/api/CONTRACT.md`；四语言套件运行 `bazel test //:bindings_test`。
+
+## 构建与测试
+
+Bazel 是参考构建：生成 Rust 库、C 产物、头文件与发布归档，并运行测试、绑定与生成器工作流。Cargo 仍可用于开发；两者读取同一 `Cargo.lock`。
+
+**工具链**：Bazelisk 管理的 Bazel 7.7.1、Python 3.11+、Rust 1.100+（见 `Cargo.toml`），以及用于头文件/绑定重生成的 clang-format 23.1.5（`CLANG_FORMAT` 或 `--repo_env=CLANG_FORMAT=...`）。
+
+| 命令 | 产物或检查 |
+| --- | --- |
+| `bazel build //:rustlib` | 供下游 crate 使用的开发版 Rust 库 |
+| `bazel run //:check` | 不链接测试二进制的工作区类型检查 |
+| `bazel build //:manifest` | 内核清单 JSON |
+| `bazel build //:headers` | C 与 C++ 头文件 |
+| `bazel build //:ffi_distribution` | 单次 rustc 调用生成静态与动态 C 库 |
+| `bazel build //:ffi_dev` | 供绑定开发的全特性 cdylib |
+| `bazel run //:example -- quickstart` | 运行 Rust 示例 |
+
+| 测试目标 | 覆盖 |
+| --- | --- |
+| `//:test` | 默认 Rust 套件与生成契约 |
+| `//:rust_minimal_test` | 关闭默认特性的 Rust 测试 |
+| `//:rust_all_features_test` | 全特性 Rust 测试，含 GPU 测试 |
+| `//:integration_test` | 特性、契约、头文件、见证重放与四种绑定 |
+| `//:clippy_test` / `//:fmt_test` | 严格 Clippy 与 nightly rustfmt |
+| `//:docs_test` / `//:rustdoc_test` | 双语指南、本地链接、示例、doctest 与 API 文档 |
+| `//:ffi_native_clients_test` | 原生 C 与 C++ 客户端 |
+| `//:bindings_check_test` / `//:bindings_test` | 生成绑定与 Python、Julia、R、C++ 套件 |
+| `//:generated_sources_check_test` | 生成契约、绑定与编解码 |
+| `//:headers_check_test` | 生成的 C/C++ 头文件 |
+| `//:attributions_check_test` | 第三方许可声明（`//:refresh_attributions`） |
+
+### Cargo 特性
+
+默认特性启用 `jit`、`npy` 与 `gpu-wgpu`。`plugin-cdylib` 增加动态共享库插件；`full` 启用全部四项。最小 Rust 构建使用 `--no-default-features`。
+
+### 发布与分发
+
+- 发布构建内嵌必需的 `signatures.overlay.json` 与 `signatures.witnessed.json`；缺失文件会使构建失败。
+- 交叉编译、LLVM 优化器选项、缓存与基准工作流见 `docs/BUILDING.md`。
+- 分发渠道包括 crates.io、发布 SDK（配合 `RSSN_LIB`）、Zenodo/Figshare DOI 与 Software Heritage 归档。
+
+<CardGroup cols={2}>
+  <Card title="嵌入内核指南" icon="book" href="https://github.com/Apich-Organization/rssn/blob/main/docs/KERNEL.md">
+    清单契约、动态 ABI、插件与结构化结果。
+  </Card>
+  <Card title="构建指南" icon="book" href="https://github.com/Apich-Organization/rssn/blob/main/docs/BUILDING.md">
+    工具链、目标、产物、交叉编译与发布。
+  </Card>
+  <Card title="绑定契约" icon="book" href="https://github.com/Apich-Organization/rssn/blob/main/bindings/api/CONTRACT.md">
+    Python、Julia、C++ 与 R 接口的生成与检查方式。
+  </Card>
+  <Card title="rssn 概览" icon="globe" href="/zh-Hans/projects/rssn">
+    返回项目概览。
+  </Card>
+</CardGroup>

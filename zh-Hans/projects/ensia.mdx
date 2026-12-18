@@ -121,3 +121,17 @@ RUSTFLAGS="-Z llvm-plugins=/path/to/libEnsia_rust.so -C passes=ensia" \
 cargo build --release
 ```
 </CodeGroup>
+
+## 深入指南
+
+<CardGroup cols={3}>
+  <Card title="15 个 Pass 套件" icon="shield-halved" href="/zh-Hans/projects/ensia/passes">
+    每个 Pass 的机制及其在级联中的互锁方式。
+  </Card>
+  <Card title="管线、预设与配置" icon="sliders" href="/zh-Hans/projects/ensia/pipeline-and-config">
+    12 阶段管线、`low`–`max` 预设、`ensia.toml`、策略覆盖与 Clang/Rust 集成。
+  </Card>
+  <Card title="评测、CTF 与伦理" icon="chart-line" href="/zh-Hans/projects/ensia/evaluation-and-ctf">
+    79 目标基准结果、crackme 挑战、两用政策与谱系。
+  </Card>
+</CardGroup>

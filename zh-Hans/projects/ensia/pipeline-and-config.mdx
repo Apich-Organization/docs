@@ -1,0 +1,241 @@
+---
+title: "ensia 管线、预设与配置"
+description: "12 阶段级联管线、low/mid/high/max 预设、ensia.toml 模式、正则策略覆盖、Clang/Rust 集成与从源码构建 Ensia。"
+---
+
+Ensia 将 15 个 Pass 调度为 **12 阶段非线性级联**：每个阶段都消费前序阶段已混淆的输出，使后续 Pass 变换的是已经被变换过的代码。
+
+## 12 阶段级联
+
+```text
+ 1. AntiHooking & AntiClassDump   入口序言守卫、分散飞行中审计、嵌入式完整性自检、
+                                   直接系统调用、T_env 令牌、ObjC 元数据
+ 2. FunctionWrapper               入口点周围的多态代理跳板
+ 3. FunctionCallObfuscate (FCO)   运行时 dlopen/dlsym 或 GetProcAddress 解析
+ 4. AntiDebugging                 原始系统调用 TracerPid、prctl 反附加、DR0-7、TF/RDTSC 探针
+ 5. StringEncryption              GF(2^8) 桩 + 易失退出零化器
+ 6. ConstantEncryption (阶段 1)   在 CFG 变换前加密原始程序字面量
+ 7. 逐函数变换循环：
+    7a. Substitution              算术展开
+    7b. MBA Obfuscation           多变量非线性布尔算术 + 屏障
+    7c. Split Basic Blocks        切片，使 MBA 表达式跨块
+    7d. Bogus Control Flow        硬件不透明谓词、克隆循环
+    7e. Chaos State Machine       logistic 映射二次混沌分派
+    7f. Classic Flattening        被 CSM 跳过的函数使用无分支 CFF 回退
+    7g. Vector Obfuscation        把剩余标量逻辑与分派状态提升到 SIMD
+ 8. ConstantEncryption (阶段 2)   加密 BCF/CSM/CFF 生成的状态常量与跳转键
+ 9. IndirectBranch                Knuth 乘法哈希写入加密跳转表
+10. Cleanup Markers               擦除临时 ensia_* 哨兵声明
+11. FeatureElimination            剥离 DWARF、匿名化 TU 路径、清除 COMDAT、混淆符号
+12. LTO Evasion                   打上 Attribute::OptimizeNone 与 Attribute::NoInline
+```
+
+## 预设
+
+| 预设 | 标志 / 环境变量 | 包含 Pass | 推荐场景 |
+| --- | --- | --- | --- |
+| **`low`** | `-enable-lowobf` / `ENSIA_PRESET=low` | Sub + MBA + Split + BCF + StrEnc + ConstEnc。膨胀最小、编译最快 | 调试、快速测试、性能关键模块 |
+| **`mid`**（推荐） | `-enable-medobf` / `ENSIA_PRESET=mid` | Sub + MBA + Split + BCF + ConstEnc + StrEnc + Flatten + Vec + IndirBranch。均衡保护 | 生产发布、商业 SDK、游戏保护 |
+| **`high`** | `-enable-highobf` / `ENSIA_PRESET=high` | 所有 Pass 高强度。优先 CSM 而非 Flatten，启用 Feistel 层、AntiHook、AntiDebug、FCO、FunctionWrapper | 核心金融资产、授权引擎、关键算法 |
+| **`max`** | `-enable-maxobf` / `ENSIA_PRESET=max` | 所有 Pass 最大强度：BCF 概率 100 循环 3、CSM 两级嵌套分派、Vec 512 位、ConstEnc kshare=6 + Feistel、FW 3 轮、暴力退出 | 红队交付物、压力测试工具链 |
+
+`[global].preset` 还接受 `csm_vec`、`csm_only`、`vec_only`。
+
+## 结构化配置（`ensia.toml`）
+
+搜索顺序：`-mllvm -ensia-config=<path>` → `ENSIA_CONFIG=<path>` → `./ensia.toml`。
+
+```toml
+[global]
+preset = "mid"            # low | mid | high | max | csm_vec | csm_only | vec_only
+# seed = "0xDEADBEEF"     # 确定性 PRNG 种子；省略或 0 则每次编译生成加密随机种子
+verbose = false           # 向 stderr 输出每 Pass 指标
+trace = false             # Pass 执行轨迹
+demangle_names = true
+
+[passes.bcf]
+enabled = true
+probability = 60          # 被选中的基本块百分比
+iterations = 1            # 每块展开次数（1-5）
+complexity = 4            # 不透明谓词复杂度（1-10）
+entropy_chain = true      # 将 CPUID / RDTSC / CNTPCT 与运行时状态链接
+junk_asm = true
+nested = false
+create_func = false
+
+[passes.mba]
+enabled = true
+probability = 50
+layers = 2                # 递归非线性多项式层数（1-3）
+heuristic = true          # 零噪声恒等式验证
+
+[passes.split_blocks]
+enabled = true
+splits = 3                # 每块切片点（1-10）
+stack_confusion = true
+
+[passes.string_encryption]
+enabled = true
+probability = 100
+anti_dump = true
+force_content = [".*secret.*", ".*token.*", ".*key.*", ".*password.*"]
+skip_content = ["^%[0-9]*[a-zA-Z]$", "^PASS$", "^FAIL$"]
+
+[passes.constant_encryption]
+enabled = true
+iterations = 1            # 加密轮数（1-3）
+share_count = 3           # 双变量 MBA 加性分片数（2-8）
+feistel = true            # 4 轮非线性 Feistel 网络
+substitute_xor = true
+force_value = ["^0x9E3779B9$", "^0x5F3759DF$", "^0xDEADBEEF$"]
+skip_value = ["^0x0$", "^0x1$"]
+
+[passes.chaos_state_machine]
+enabled = true
+warmup = 128              # 丢弃的 Q16 logistic 映射瞬态迭代
+nested_dispatch = false   # 两级分层分派簇
+max_blocks = 5000         # 超过该 CFG 规模回退到经典 CFF
+
+[passes.vector_obfuscation]
+enabled = true
+probability = 40
+width = 128               # 128（SSE/NEON）| 256（AVX2）| 512（AVX-512）
+shuffle = true
+lift_comparisons = true
+
+[passes.indirect_branch]
+enabled = true
+use_stack = true          # 在栈帧上分配跳转表
+enc_jump_target = true    # Knuth 乘法模逆编码
+
+[passes.function_wrapper]
+enabled = false
+probability = 50
+times = 1                 # 包装递归深度（1-3）
+
+[passes.function_call_obfuscate]
+enabled = false
+flag = 0
+symbol_config_path = ""
+
+[passes.anti_hooking]
+enabled = true
+inline_x86 = true
+inline_aarch64 = true
+inline_win = true
+objc_runtime = false
+antirebind = true
+direct_syscall = true
+check_integrity = true
+
+[passes.anti_debugging]
+enabled = true
+probability = 80
+
+[passes.anti_class_dump]
+enabled = false           # 仅 Objective-C / Swift Mach-O（macOS / iOS）
+```
+
+### 细粒度策略覆盖
+
+`[[policy]]` 规则按顺序求值，首条匹配生效。`module_regex` 与 `function_regex` 均为 ECMAScript 正则，分别匹配源码模块路径与符号名。
+
+```toml
+# 密码学原语：最高强度加固
+[[policy]]
+module_regex = ".*(crypto|cipher|signature).*"
+function_regex = ".*(encrypt|decrypt|sign|verify|hash).*"
+preset = "high"
+passes.chaos_state_machine.enabled = true
+passes.chaos_state_machine.nested_dispatch = true
+passes.constant_encryption.feistel = true
+passes.constant_encryption.share_count = 4
+passes.mba.layers = 3
+passes.vector_obfuscation.width = 256
+passes.anti_debugging.probability = 100
+passes.anti_hooking.direct_syscall = true
+
+# 性能关键循环：最小开销
+[[policy]]
+module_regex = ".*"
+function_regex = "^(main|fast_path_.*|inner_loop_.*)$"
+passes.bcf.enabled = false
+passes.chaos_state_machine.enabled = false
+passes.flattening.enabled = false
+passes.indirect_branch.enabled = false
+passes.function_wrapper.enabled = false
+```
+
+## 集成
+
+### Clang / Clang++
+
+```bash
+# 1. 自动发现 ./ensia.toml
+clang -fpass-plugin=/path/to/libEnsia.so -O2 main.c -o main
+
+# 2. 显式配置
+ENSIA_CONFIG=/path/to/ensia.toml clang -fpass-plugin=/path/to/libEnsia.so -O2 main.c -o main
+
+# 3. 快速预设
+ENSIA_PRESET=mid clang -fpass-plugin=/path/to/libEnsia.so -O2 main.c -o main
+
+# 4. 前端插件 + -mllvm 选项解析（Linux/macOS）
+clang -fpass-plugin=/path/to/libEnsia.so \
+  -Xclang -load -Xclang /path/to/libEnsia.so \
+  -mllvm -ensia-config=ensia.toml -O2 main.c -o main
+```
+
+<Note>
+  仅用 `-fpass-plugin` 同时传 `-mllvm -ensia`、`-mllvm -ensia-preset=...` 或 `-mllvm -ensia-config=...` 可能报 `Unknown command line argument`：取决于 Clang 版本，`-fpass-plugin` 可能在 `llvm::cl::ParseCommandLineOptions` 之后加载；Windows 上 `Ensia.dll` 单独链接 `LLVMSupport`，与 `clang.exe` 不共享 `cl::opt` 注册。仅用 `-fpass-plugin`（或在 Windows 上）时，请通过 `ENSIA_CONFIG=`、`ENSIA_PRESET=`、`ENSIA=1` 或 `./ensia.toml` 配置。Linux/macOS 上使用 `-mllvm` 标志时，同时传 `-Xclang -load -Xclang /path/to/libEnsia.so`。
+</Note>
+
+### Rust（`cargo` / `rustc`）
+
+```bash
+ENSIA_CONFIG=ensia.toml RUSTC_BOOTSTRAP=1 \
+RUSTFLAGS="-Z llvm-plugins=/path/to/libEnsia_rust.so -C passes=ensia" \
+cargo build --release
+```
+
+## 从源码构建
+
+依赖：CMake 3.20+、Ninja 或 Make、LLVM 与 Clang 21、22 或 23，以及可选的 Rust（用于 `libEnsia_rust.so` 与 web 组件）。
+
+```bash
+git clone https://github.com/Apich-Organization/ensia.git
+cd ensia
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j$(nproc)
+```
+
+产物：`build/obfuscation/libEnsia.so`（Clang 插件）与 `build/obfuscation/libEnsia_rust.so`（Rustc 插件）。
+
+Windows（MSVC / `clang-cl`）：
+
+```cmd
+mkdir build && cd build
+cmake .. -G Ninja -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="C:/path/to/llvm/lib/cmake/llvm"
+ninja Ensia
+```
+
+自动验证套件：
+
+```bash
+bash test/run_obf_tests.sh
+```
+
+<CardGroup cols={2}>
+  <Card title="Pass 套件" icon="shield-halved" href="/zh-Hans/projects/ensia/passes">
+    15 个 Pass 的机制及其互锁方式。
+  </Card>
+  <Card title="评测、CTF 与伦理" icon="chart-line" href="/zh-Hans/projects/ensia/evaluation-and-ctf">
+    基准结果、crackme 挑战与两用政策。
+  </Card>
+  <Card title="配置模板" icon="book" href="https://github.com/Apich-Organization/ensia/blob/main/ensia.toml.example">
+    仓库中带完整注释的 `ensia.toml.example`。
+  </Card>
+  <Card title="ensia 概览" icon="globe" href="/zh-Hans/projects/ensia">
+    返回项目概览。
+  </Card>
+</CardGroup>

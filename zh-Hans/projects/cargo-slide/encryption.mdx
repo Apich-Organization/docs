@@ -1,0 +1,89 @@
+---
+title: "cargo-slide 加密与演示安全"
+description: "cargo-slide 的纵深防御：YubiKey PIV 令牌、口令/BIP-39 密钥库、零磁盘解包、反调试、零化与受保护 WASM 部署。"
+---
+
+`cargo-slide` 内置端到端安全框架，用于在不可信或多租户环境中展示机密演示：静态密码打包、源码级密钥流混淆、零磁盘内存解包、跨平台反转储、主动反调试验证与全生命周期临时零化。
+
+<Warning>
+  演示加密保护静态存储与播放期间的演示文稿，抵御随意窥探与常见内存转储工具。它不是对不受信任机器的物理控制的替代品。请把运行时视为纵深防御，而非硬件 DRM 保证。
+</Warning>
+
+## 认证模式
+
+### 硬件 PIV 令牌（YubiKey / 智能卡）
+
+- 将演示解密绑定到卡内 **`9d` Key Management 槽**的私钥。
+- 使用 **`9c` Digital Signature 槽**的卡内签名验证 SHA3-512 完整性摘要。
+- 每次受保护操作都需要物理令牌在场与 PIN 认证。
+
+### 软件双密钥密钥库（口令 / BIP-39 助记词）
+
+- 将非对称 **P-256** 接收与签名密钥对打包在由 **AES-256-GCM** 保护的加密密钥库中。
+- 会话密钥通过 **PBKDF2-HMAC-SHA512（600,000 次迭代）** 与 **HKDF-SHA256** 从口令（强制复杂度：至少 10 字符、3 类以上字符）或可配置的 12/24 词 BIP-39 恢复助记词（`--mnemonic-words 12|24`）派生。
+
+```bash
+# 硬件 PIV 令牌模式
+cargo slide pack slides.typ --encrypt
+
+# 软件口令模式（强制复杂度）
+cargo slide pack slides.typ --encrypt --auth passphrase
+
+# BIP-39 恢复助记词模式
+cargo slide pack slides.typ --encrypt --auth mnemonic --mnemonic-words 12
+
+# 加密独立可执行文件
+cargo slide build slides.typ --format binary --encrypt --auth passphrase
+
+# 带 TTL 会话令牌的受保护 Web 部署
+cargo slide serve --encrypt --auth passphrase --token-ttl 86400
+cargo slide export --format wasm --encrypt --auth mnemonic -o dist-web/
+```
+
+## 纵深防御层
+
+| 层 | 机制 |
+| --- | --- |
+| **静态打包** | 对归档/可执行文件做认证加密，加载时验证完整性摘要 |
+| **源码混淆** | 敏感格式常量与魔数在编译期通过 64 位 LCG 密钥流宏（`obf_str!` / `obf_bytes!`）混淆，`.rodata` 中无明文指纹；临时缓冲区经 `Zeroizing` 擦除 |
+| **零磁盘解包** | 演示只在内存（`MemoryAssetStore`）中解密解压，绝不写入物理磁盘 |
+| **内存锁定** | 解密缓冲区用 POSIX `mlock` 或 Windows `VirtualLock` 锁定，防止页面文件/交换区泄露 |
+| **反转储** | Windows `SetErrorMode` 抑制崩溃 minidump；Linux 设置 `RLIMIT_CORE = 0`、`PR_SET_DUMPABLE = 0` 并拒绝 `PR_SET_PTRACER`（阻止 `/proc/$PID/mem` 与 ptrace 附加）；Windows 缓解策略阻止钩子注入（`ProcessExtensionPointDisablePolicy`）与动态代码（`ProcessDynamicCodePolicy`）；macOS 使用 `PT_DENY_ATTACH` |
+| **主动反调试** | Windows（`IsDebuggerPresent` + `CheckRemoteDebuggerPresent`）与 Linux（`TracerPid`）周期性完整性检查；检测到调试器或内存检查工具立即中止 |
+| **零化** | `Zeroize` 覆盖 `SlideDeck`、`Slide`、`Hotspot`、`StepFragment`、解压缓冲区与密钥；`SlideApp` 与 `SlidePlayer` 的 `Drop` 守卫在退出或异常终止时擦除明文与资源 |
+| **凭据处理** | PIN、口令与助记词在终端提示与原生 GUI 对话框中掩码；失败时提示重试（至多 3 次）；秘密比较为常数时间 |
+
+## 编辑器与 Web 集成
+
+- **`slide-editor`** 通过图形凭据提示打开、编辑与保存加密 `.slide`。导出对话框可一键使用口令、12/24 词 BIP-39 助记词或 YubiKey PIV 打包。
+- **受保护 WebAssembly 部署**（`--format wasm --encrypt`）：演示编译为加密信封。访客在浏览器中以口令或助记词认证，在纯 Rust WebAssembly 中解密演示，并把作用域会话令牌缓存到 `sessionStorage`，TTL 可配置（`--token-ttl <秒>`，默认 24 小时）。明文演示绝不以未保护形式留在静态托管上。
+
+## 机密演示相关的演讲工具
+
+- **四笔刷白板**（`Pen`、`Highlighter` 正片叠底、`Neon` 双层光晕、定向 `Arrow`）、14 色调色板、笔刷宽度、撤销与逐页清除。
+- **激光笔**带衰减动画轨迹（`L`）。
+- **音频引擎**：背景音乐、循环、交叉淡入淡出、主音量与自动消失的屏幕提示。
+- **视频播放**：视频卡片在独立的非阻塞窗口中委托给 `mpv`、`ffplay` 或默认播放器。
+
+完整快捷键表见 [CLI 与交付指南](/zh-Hans/projects/cargo-slide/cli-and-delivery#演讲者控制)。
+
+## 威胁模型说明
+
+- 混淆与反分析层提高静态检查与随意运行时转储的成本；文档明确其目标是抬高成本，而非宣称不可破解。
+- 控制演示机器、持有解密凭据或能观察渲染输出的任何一方仍可捕获内容。高敏感材料请使用专用硬件与短 TTL。
+- 怀疑漏洞请私下报告至 [security@apich.org](mailto:security@apich.org)；见[安全策略](/zh-Hans/policies/security-policy)。
+
+<CardGroup cols={2}>
+  <Card title="创作指南" icon="pen-ruler" href="/zh-Hans/projects/cargo-slide/authoring">
+    Typst 创作、图表与所见即所得编辑器。
+  </Card>
+  <Card title="CLI 与交付" icon="terminal" href="/zh-Hans/projects/cargo-slide/cli-and-delivery">
+    命令、格式、交叉编译与查看器快捷键。
+  </Card>
+  <Card title="cargo-slide SECURITY.md" icon="book" href="https://github.com/Apich-Organization/cargo-slide/blob/main/SECURITY.md">
+    漏洞报告与开发者安全基线。
+  </Card>
+  <Card title="cargo-slide 概览" icon="globe" href="/zh-Hans/projects/cargo-slide">
+    返回项目概览。
+  </Card>
+</CardGroup>

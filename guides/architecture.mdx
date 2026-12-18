@@ -1,6 +1,6 @@
 ---
 title: "Stack Architecture & Project Map"
-description: "How Apich Organization's seven maintained projects relate, where their canonical docs live, and how to choose the right tool."
+description: "How Apich Organization's eight maintained projects relate, where their canonical docs live, and how to choose the right tool."
 ---
 
 Apich Organization maintains a cohesive set of systems, scientific, and security tools. Rather than bundling everything into a single monolith, each repository owns a clear boundary and exposes well-defined ABIs (`Cargo` crates, C/C++ headers, LLVM plugins, or standalone CLI toolchains).
@@ -16,6 +16,7 @@ Apich Organization maintains a cohesive set of systems, scientific, and security
 | **cargo-slide** | Tooling | Rust, Typst | AGPL-3.0-or-later | [docs.rs/cargo-slide](https://docs.rs/cargo-slide) | [apich.org/projects/cargo-slide](https://apich.org/projects/cargo-slide/) |
 | **virtue** | Libraries | Rust | MIT OR Apache-2.0 | [docs.rs/virtue-next](https://docs.rs/virtue-next) | [apich.org/projects/virtue](https://apich.org/projects/virtue/) |
 | **aevia** | Language | Aevia, Rust | Apache-2.0 | [aevia.apich.org](https://aevia.apich.org/) | [apich.org/projects/aevia](https://apich.org/projects/aevia/) |
+| **cargo-jit** | Tooling (experimental) | Rust, LLVM IR, Cranelift | MIT OR Apache-2.0 | [cargo-jit README](https://github.com/Apich-Organization/rust/blob/master/cargo-jit/README.md) | [docs page](/projects/cargo-jit) |
 
 ## Cross-Project Dependency Graph
 
@@ -55,6 +56,10 @@ flowchart TB
 
   <Accordion title="Why does Apich maintain both virtue-next and bincode-next?">
     `bincode-next`'s derive crate (`bincode_derive-next`) relies on `virtue` to generate `Encode`, `Decode`, `BitPacked`, `Fingerprint`, `StaticSize`, and `ZeroCopy` implementations with minimal compile-time overhead and zero required dependencies. Maintaining `virtue-next` keeps both crates aligned on Rust edition 2024 and strict semver discipline.
+  </Accordion>
+
+  <Accordion title="What is cargo-jit, and should I use it?">
+    `cargo-jit` is an experimental resident JIT toolchain for Rust built on forks of `rust` and `cargo`: `cargo jit check/build/run/test` keeps compiler processes resident, uses a Cranelift backend with in-memory metadata, and selects affected tests incrementally. It is mostly an internal development tool for Apich workspaces and is available for external use, but its interfaces and packaging may change without notice. Do not depend on it for production release pipelines; use stable Cargo for releases. See the [cargo-jit page](/projects/cargo-jit).
   </Accordion>
 
   <Accordion title="What is the difference between apich.org and docs.apich.org?">

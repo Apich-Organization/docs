@@ -1,0 +1,156 @@
+---
+title: "安全策略"
+description: "Apich Organization 组织级安全策略：支持版本、协调漏洞披露、PGP 公钥、安全港、两用技术审查、供应链完整性与成员安全基线。"
+---
+
+本**安全策略**覆盖 Apich Organization 维护的所有仓库、crate 与服务。各项目的 `SECURITY.md` 仍对支持版本线与额外规则具有权威；本页是组织级基线。
+
+<Warning>
+  **不要为安全漏洞开公开 GitHub issue。** 公开 issue 会在修复可用前暴露细节。请私下发送报告至 [security@apich.org](mailto:security@apich.org)。
+</Warning>
+
+## 1. 范围
+
+**范围内**：`rssn`、`aevia`（编译器、运行时、包管理器、注册表服务器、演练场）、`bincode-next`、`cargo-slide`、`dtact`、`ensia`、`virtue` 的源码与发布产物；本档站；以及组织运营的服务（`apich.org`、`docs.apich.org`、`aevia.apich.org`、`forum.apich.org`、`status.apich.org`、`apich.zulipchat.com`）。
+
+**范围外**：对第三方依赖的问题且无项目特定影响（请报告上游，若我们的使用受影响也请告知）；对贡献者或维护者的社会工程；物理攻击；无特定缺陷的资源耗尽型拒绝服务；我们仅链接的服务的漏洞。
+
+## 2. 支持版本
+
+安全修复面向当前维护的发布线：
+
+| 项目 | 支持版本线 | 说明 |
+| --- | --- | --- |
+| `rssn` | `0.3.x` 及更新 | 低于 `0.3.0` 不再支持 |
+| `aevia` | `0.1.x` 工具链与平台 | 与匹配的 RSSN 发布线配对 |
+| `bincode-next` | `3.x` 活跃；`2.1.x` 仅安全更新 | 低于 `2.1.0` 生命周期结束 |
+| `cargo-slide` | 最新次版本线 | 当前表格见仓库 `SECURITY.md` |
+| `dtact` | `0.2.x` 及更新 | 低于 `0.2.0` 生命周期结束 |
+| `ensia` | 最新发布与 `main` | 支持 LLVM 21–23+ 工具链 |
+| `virtue-next` | 最新次版本 | 严格语义化版本 |
+
+若不确定版本是否受支持，请在报告中附上版本或提交哈希，我们会告知。
+
+## 3. 报告漏洞
+
+### 3.1 渠道
+
+- **邮箱**：[security@apich.org](mailto:security@apich.org)
+- **RFC 9116 联系文件**：[https://apich.org/.well-known/security.txt](https://apich.org/.well-known/security.txt)
+- **PGP 公钥**：[apich-security.asc](https://apich.org/assets/security-pgp.asc)
+- **PGP 指纹**：`BB45 2767 B5A4 BDFD B606 2D83 1373 B738 BCD8 A75D`
+
+报告可能包含利用细节或敏感数据时，请尽量使用 PGP 公钥加密。各项目 `SECURITY.md` 也发布同一密钥。
+
+### 3.2 报告内容
+
+- 受影响项目、版本或提交，以及组件（crate、二进制、CLI 标志、ABI 边界、服务端点）。
+- 漏洞类别与你观察到或演示的影响。
+- 最小复现步骤或概念验证；崩溃日志、sanitizer 输出或失败测试用例很有帮助。
+- 前提条件与威胁模型（本地攻击者、恶意输入、网络暴露、特权上下文）。
+- 是否已在他处披露，以及你希望的署名名称与联系方式。
+
+### 3.3 AI 辅助与自动化报告
+
+- **报告必须经人工验证。** 包含你实际运行过的复现与你实际观察到的行为。AI 编造的漏洞报告、推测性“可能”发现与幻觉堆栈跟踪会被关闭。
+- 自动化扫描器可用于发现候选，但**必须由人确认发现及其影响**后再报告，且不得发送大量推测性报告。
+- 主动扫描必须遵守 [§5](#5-安全港与善意研究)：不得干扰、不得窃取数据、不得测试你不拥有的账户或系统。
+
+## 4. 处理承诺
+
+| 步骤 | 承诺 |
+| --- | --- |
+| 确认 | 我们确认收到每份报告，并力求在 **7 天**内回复 |
+| 分类 | 确认或质疑问题、评定严重性并告知计划时间线 |
+| 修复与验证 | 开发修复、与你协调披露日期，并署名致谢（除非你希望匿名） |
+| 公告 | 对确认问题发布 GitHub Security Advisory；Rust crate 在适用时通过 [Apich-Organization/advisory-db](https://github.com/Apich-Organization/advisory-db) 发布 RustSec 公告 |
+| 披露时限 | 默认协调披露为确认后 **90 天**，或修复发布后更早；若确实需要更多时间，我们会与你协调 |
+
+我们目前不提供漏洞赏金，但会在公告与发布说明中署名致谢，并乐意提供书面确认。
+
+## 5. 安全港与善意研究
+
+我们视按本政策进行的善意安全研究为授权行为，不会对其采取法律行动或要求平台处置账户。善意意味着你：
+
+- 只针对自己的账户、本地安装或下方限制内的官方服务进行测试；
+- 避免隐私侵犯、数据破坏以及服务中断或降级（不对生产环境做流量型或压力测试）；
+- 不导出、保留或分享其他用户的数据；若遇到立即停止并报告经过；
+- 在公开披露前给我们合理的修复时间；
+- 不将发现利用到超出演示所需的程度；
+- 遵守适用法律。
+
+**针对 Aevia 演练场与注册表**：使用文档化接口，不要试图逃逸沙箱攻击宿主或其他租户，不要对共享基础设施运行资源耗尽型负载。
+
+## 6. 两用技术项目
+
+部分项目具有防御与攻击两用潜力，受明确的伦理与法律声明约束：
+
+- **Ensia（OLLVM-Next）** — 编译器混淆。见 `ETHICS.md` 与 `LEGAL.md`。禁止用于恶意软件、侵犯隐私的监控及任何非法活动。用户对其混淆的二进制负全责。
+- **cargo-slide** — 带反转储与反调试层的加密演示运行时。安全框架是纵深防御，不能对抗控制演示机器的对手。
+
+这些项目的漏洞仍按本政策处理。报告时请说明防御性影响（例如绕过某保护层或完整性检查），以便正确评估。
+
+## 7. 供应链与发布完整性
+
+- **OpenSSF 供应链标准** — 仓库遵循 OpenSSF 供应链安全实践（OpenSSF Best Practices、OpenSSF Scorecard、依赖与公告卫生）。
+- **持续安全扫描** — 以下 GitHub App 对每个仓库报告：**CodeQL**（语义代码分析）、**GitGuardian Security Checks**（机密扫描）、**Codacy Static Code Analysis**、**CodeFactor** 与 **CodeScene Code Health Review**，以及负责依赖更新的 **Renovate**。这些服务作为 GitHub App 安装，而非仓库 workflow 文件。
+- **分类自动化与 AI review** — 我们自己的分类机器人 **Sugie** 负责 issue 与 pull request 的路由；AI review 正作为建议信号试验性引入。两者都不做安全决定：确认发现与修复决策由人类维护者处理。
+- **签名提交与 DCO** — 提交在配置后签名；每个提交都带人类 `Signed-off-by` 尾注（见[贡献者政策](/zh-Hans/policies/contributor-policy)）。
+- **发布验证** — 安装脚本与发布归档发布 SHA-256 校验和；Aevia 安装在已认证的 `gh` 支持 `gh release verify-asset` 时验证 GitHub 发布证明。
+- **注册表签名** — Aevia 包发布使用绑定包名、版本与归档摘要的签名声明（OpenPGP 子密钥或 SSH Ed25519/SSHSIG），并带仅追加透明日志。
+- **自动依赖更新** — 各仓库配置 Renovate；依赖与工具链更新经 CI 流转。
+- **测试与验证** — 对 `unsafe` 使用 Miri、对并发模型使用 Loom、模糊测试目标（含 `.aevi` 缓存有界解码）、属性测试、跨版本兼容套件，以及 OpenSSF Best Practices / Scorecard 跟踪。
+- **公告** — 通过 GitHub Security Advisories 与 [advisory-db](https://github.com/Apich-Organization/advisory-db) 仓库发布。
+- **永久归档** — 重要发布经 Software Heritage 归档，并分配 Zenodo/Figshare DOI。
+
+## 8. 组织成员安全基线
+
+这些要求对 **Apich Organization 成员是强制性的**，对贡献者是**推荐性**的个人环境指导，内容整理自各项目 `SECURITY.md`。
+
+### 8.1 工作站与运行环境
+
+- **推荐操作系统**：Fedora KDE Plasma Desktop（cargo-slide 成员也可使用 Qubes OS）。
+- **磁盘加密**：受管工作站默认启用 LUKS 全盘加密。
+- **端点监控**：Wazuh agent 向组织的 Wazuh 服务器（dashboard、manager、indexer）报告。
+- **加固与审计**：SELinux `Enforcing`、firewalld、Lynis。
+- **威胁扫描**：ClamAV、rkhunter、chkrootkit。
+- **系统完整性**：AIDE、unhide。
+- **网络扫描**：每日对本地网络（如 `192.168.1.0/24`）做 Nmap 资产扫描，并配备 Greenbone Community Edition 漏洞扫描器。
+- **内核/网络加固**：应用公布的 sysctl 基线（反向路径过滤、SYN cookies、ASLR、`yama.ptrace_scope = 1`、限制 dmesg/BPF、抑制核心转储）。
+
+### 8.2 身份与访问
+
+- **硬件 2FA**：组织账户与 SSH 访问强制使用 YubiKey 认证；在提供时要求 FIDO2/passkey 或 PIN。
+- **禁止直接 root 登录或 root SSH 访问**；使用个人账户配合 sudo。
+- **机密**：绝不提交凭据、令牌或私钥；泄露机密请立即报告至 [security@apich.org](mailto:security@apich.org)。
+
+### 8.3 开发实践
+
+- 添加依赖前先审查；优先最少依赖，尤其是 `virtue` 与 `ensia`。
+- 提交前运行项目测试、linter，以及适用的 Miri/Loom/模糊检查。
+- 将不可信输入（文件、归档、网络数据、包归档、缓存）视为恶意：验证长度、偏移与分配上限。
+- 对 `plugin-cdylib`（rssn）与动态插件，只加载可信共享库。
+
+## 9. 联系方式
+
+| 用途 | 地址 |
+| --- | --- |
+| 漏洞报告 | [security@apich.org](mailto:security@apich.org) |
+| 一般安全问题 | [security@apich.org](mailto:security@apich.org) |
+| 行为准则 / 滥用 | [admin@apich.org](mailto:admin@apich.org) |
+| 一般咨询 | [info@apich.org](mailto:info@apich.org) |
+
+<CardGroup cols={2}>
+  <Card title="贡献者政策" icon="scale-balanced" href="/zh-Hans/policies/contributor-policy">
+    许可、DCO、工作流、项目标准与 AI 辅助开发政策。
+  </Card>
+  <Card title="行为准则" icon="handshake" href="/zh-Hans/policies/code-of-conduct">
+    期望行为、报告与执行。
+  </Card>
+  <Card title="安全与发布指南" icon="shield-halved" href="/zh-Hans/guides/security-and-releases">
+    PGP 细节、两用技术审查与 MSRV/发布标准。
+  </Card>
+  <Card title="社区与支持" icon="comments" href="/zh-Hans/guides/community-and-support">
+    公开渠道与直接联系方式。
+  </Card>
+</CardGroup>

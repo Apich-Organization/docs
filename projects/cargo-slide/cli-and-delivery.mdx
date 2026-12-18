@@ -1,0 +1,145 @@
+---
+title: "cargo-slide CLI, Delivery Formats & Viewer"
+description: "Install cargo-slide, build standalone binaries or .slide archives, export WASM/PDF/SVG, cross-compile for four targets, and use the universal slide-viewer with presenter shortcuts."
+---
+
+## Prerequisites
+
+1. **Rust 1.80+** (latest stable recommended) via [rustup.rs](https://rustup.rs/).
+2. **Typst CLI** on `PATH` (`cargo install --locked typst-cli`, `brew install typst`, or a Linux package).
+3. Optional: `mpv` or `ffplay` for video playback cards.
+
+```bash
+cargo install --path crates/cargo-slide
+cargo install --path crates/slide-viewer
+slide-viewer install        # register OS file associations
+```
+
+## Three Delivery Formats
+
+| Paradigm | Target use case | Format & size | Runtime dependencies |
+| --- | --- | --- | --- |
+| **Standalone Binary** | Production talks on trusted machines | Single executable (~14–15 MB) | None (fully self-contained) |
+| **Universal `.slide` Archive** | Sharing via email, chat, or USB | LZMA2 archive (~1 MB) | Played via `slide-viewer` |
+| **WebAssembly CSR** | Online talks and web embedding | Static HTML/WASM bundle (zero inline JS) | Any modern browser |
+
+## CLI Workflow
+
+```bash
+cargo slide init my-talk
+cd my-talk
+
+cargo slide edit                    # WYSIWYG desktop editor with live preview
+cargo slide run                     # native 60 FPS player
+cargo slide dev                     # watch + hot-reloading development mode
+cargo slide check                   # health audit: density, assets, pacing
+
+cargo slide build                   # self-contained single binary (~14 MB)
+cargo slide pack -o talk.slide      # compressed .slide archive (~1 MB, LZMA2)
+cargo slide export --format wasm -o dist-web/
+cargo slide export --format pdf -o talk.pdf
+cargo slide export --format svg -o exported-svgs/
+cargo slide serve --open            # host WASM locally with a built-in static server
+```
+
+### Cross-Compilation
+
+Cross-compilation is built in (lightweight Zig toolchain for Windows targets) with no external scripts:
+
+```bash
+cargo slide cross --target all          # linux-x86_64, linux-aarch64, windows-x86_64, windows-aarch64
+cargo slide cross --target windows-x86_64
+cargo slide cross --target linux-aarch64
+cargo slide cross slides.typ --target all   # standalone runners into ./dist/
+```
+
+Aliases: `cargo slide dist --target all`, `cargo slide build slides.typ --all-targets`.
+
+### Command Reference
+
+| Command | Purpose |
+| --- | --- |
+| `init` / `new` | Scaffold a five-file project (optionally with `--rust` animation traits) |
+| `edit` | Launch the multi-window WYSIWYG `slide-editor` |
+| `run` / `dev` | Play natively at 60 FPS, or watch and recompile live |
+| `check` / `stats` / `info` / `doctor` | Audit deck health, print statistics, inspect archives, diagnose the toolchain |
+| `build` | Compile a standalone executable (`--format binary` by default; `--all-targets`) |
+| `pack` / `unpack` | Create or extract LZMA2 `.slide` archives (optionally encrypted) |
+| `export` | Emit `pdf`, `svg`, `wasm`, or `binary` outputs |
+| `serve` | Host a WASM deck locally (with TTL session tokens when encrypted) |
+| `cross` / `dist` | Cross-compile targets or standalone runners into `./dist/` |
+| `piv` | Inspect or manage hardware PIV token operations |
+
+## Universal Viewer (`slide-viewer`)
+
+`slide-viewer` is a resizable modern GUI launcher with true fullscreen (`F` / `F11`):
+
+- Automatically detects local presentations and includes an embedded 22-slide reference showcase.
+- Native file picker (`O` / `Ctrl+O`) for `.slide`, `.typ`, and `deck.json`.
+- One-click cross-platform installer (`I` key, `slide-viewer install`, or `cargo slide install-viewer`) registering file associations on Linux (`.desktop`, MIME), macOS (`.app` bundle), and Windows (Registry).
+
+## Presenter Controls
+
+| Key / Action | Function |
+| --- | --- |
+| `Space` / `Enter` / `Right` / `Down` / Left click | Advance to next step or slide |
+| `Backspace` / `Left` / `Up` / Right click | Step back |
+| `PageDown` / `PageUp` | Advance or reverse whole slide |
+| `Home` / `End` | First or last slide |
+| Digits + `Enter` | Jump to a slide number |
+| `F11` / `F` / Dock `FULL` | Toggle native fullscreen |
+| `L` / Dock `LSR` | Laser pointer with animated decay trail |
+| `P` / Dock `PEN` | Toggle whiteboard pen |
+| `T` | Cycle brush mode: Pen, Highlighter, Neon, Arrow |
+| `[` / `]` | Stroke width (2 / 4 / 8 / 14 px) |
+| `1`..`0` | 14-color quick palette |
+| `U` / `Ctrl+Z` | Undo last ink stroke |
+| `C` / `X` / Dock `CLR` | Clear annotations on current slide |
+| Mouse wheel / `+` / `-` | Master audio volume (0–100%) |
+| `M` / Dock `VOL` | Mute / unmute |
+| `H` / `?` / Dock `HELP` | Shortcut help overlay |
+| `O` / `Ctrl+O` | Open presentation file picker |
+| `I` | Install viewer into the system launcher |
+| Click chart / table | Open HUD Data Inspector |
+| Click video card | Launch external player (`mpv`, `ffplay`, or default) |
+| Click hyperlink | Open URL or preview local source text |
+| `Esc` / `Q` | Close active modal / exit |
+
+## Workspace Structure
+
+| Crate | Role |
+| --- | --- |
+| `slide-core` | Typst compiler bridge, SVG parser, chart/SQL/DSL engine, package (LZMA2) and encryption |
+| `slide-player` | Native `tiny-skia` / `minifb` runtime, 13 transitions, whiteboard, laser, audio mixer (`rodio`), anti-dump/anti-debug |
+| `slide-editor` | GPUI WYSIWYG live-preview editor for `.typ` documents and `.slide` packages |
+| `slide-viewer` | Standalone universal player with GUI launcher and OS file associations |
+| `slide-theme` | Built-in themes, palettes, aspect ratios, and Typst macros (`#slide`, `#step`, `#chart`) |
+| `slide-web` | Pure Rust Leptos 0.7 CSR player (strictly zero inline JavaScript) with client-side decryption and TTL `sessionStorage` tokens |
+| `cargo-slide` | CLI implementing `init`, `new`, `run`, `dev`, `edit`, `check`, `build`, `pack`, `export`, `serve`, `cross`, and utilities |
+
+## Comparison
+
+| Feature | `cargo-slide` | Marp / Slidev | LaTeX Beamer |
+| --- | --- | --- | --- |
+| Primary engine | Native Rust (`tiny-skia`) / pure WASM | Web / Electron / Node.js | TeX / PDF reader |
+| Primary output | Single binary / `.slide` / WASM | HTML bundle / PDF / app | Static PDF |
+| Typography | Typst native vector paths | Browser CSS / web fonts | LaTeX native fonts |
+| Math quality | Typst LaTeX-grade equations | KaTeX / MathJax | Native TeX math |
+| Frame rate | Steady 60 FPS | Variable (DOM/browser) | Static (no transitions) |
+| Presenter tools | 4-brush ink, laser trail, audio mixer, SQL inspector | Plugin dependent | PDF reader dependent |
+| Dependencies | None for output binary or `.slide` | Browser or Node runtime | PDF viewer |
+
+<CardGroup cols={2}>
+  <Card title="Authoring Guide" icon="pen-ruler" href="/projects/cargo-slide/authoring">
+    Typst macros, SQL/DSL charts, editor, and health checks.
+  </Card>
+  <Card title="Encryption & Presenter Tools" icon="lock" href="/projects/cargo-slide/encryption">
+    PIV tokens, passphrase/mnemonic keystores, zero-disk unpacking, and anti-debug.
+  </Card>
+  <Card title="GitHub README" icon="book" href="https://github.com/Apich-Organization/cargo-slide">
+    Full CLI examples and reference showcase.
+  </Card>
+  <Card title="cargo-slide Overview" icon="globe" href="/projects/cargo-slide">
+    Back to the project overview.
+  </Card>
+</CardGroup>

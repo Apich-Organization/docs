@@ -55,11 +55,13 @@ flowchart LR
 | --- | --- | --- |
 | `std` / `alloc` | Yes (`std`) | `std::io` reader/writer streams and `alloc` owned containers (`no_std` when disabled) |
 | `derive` | Yes | Procedural derives via `bincode_derive-next` |
-| `simd` | Yes | Hardware-accelerated varint scanning on `x86_64` and `AArch64` |
 | `zero-copy` | No | `#[derive(ZeroCopy)]`, `ZeroBuilder`, `RelativePtr`, and `DeepValidator` |
 | `static-size` | No | Compile-time `MAX_SIZE` and `PACKED_MAX_SIZE` bounds for stack/embedded buffers |
 | `serde` | No | `bincode_next::serde::*` entry points and `#[bincode(with_serde)]` field routing |
-| `async-fiber` | No | Zero-cost async decoding via Unified Fiber-backed Async (UFA) |
+| `async-fiber` / `tokio` | No | Zero-cost async decoding via Unified Fiber-backed Async (UFA) |
+| `full` | No | Enables all of the above |
+
+SIMD varint scanning (SSE2 on `x86_64`, NEON on `AArch64`) is selected automatically by target architecture; the old `simd` and `hw-acceleration` features are retained only as deprecated no-ops for semver compatibility.
 
 ## Configuration Builders & Wire Modes
 
@@ -120,3 +122,17 @@ fn main() {
 }
 ```
 </CodeGroup>
+
+## Deep-Dive Guides
+
+<CardGroup cols={3}>
+  <Card title="Wire Format Specification" icon="binary" href="/projects/bincode-next/wire-format">
+    Endianness, varints, fixints, collections, bit-packed layout, and CBOR mode.
+  </Card>
+  <Card title="Features & API Guide" icon="puzzle-piece" href="/projects/bincode-next/features">
+    Zero-copy builders, static size bounds, fingerprints, serde routing, and async fibers.
+  </Card>
+  <Card title="Migration Guide" icon="arrow-right-arrow-left" href="/projects/bincode-next/migration">
+    From bincode 1.x/2.x `Options` and serde derives to `Configuration` and native derives.
+  </Card>
+</CardGroup>

@@ -1,0 +1,112 @@
+---
+title: "cargo-slide 创作指南：Typst 演示与数据图表"
+description: "使用 cargo-slide 以 Typst 编写演示：项目布局、slide 与 step 宏、13 种转场、SQL/DSL 交互图表、所见即所得编辑器与健康检查。"
+---
+
+`cargo-slide` 是代码驱动的演示引擎，将 **Typst** 排版与基于 `tiny-skia` 的原生 Rust 播放运行时结合。演示文稿用纯 Typst 标记（`slides.typ`）编写；只有通过 trait 实现自定义转场算法或类着色器效果时才需要 Rust。
+
+## 项目布局
+
+`cargo slide init my-talk` 生成五个文件：
+
+```text
+my-talk/
+├── slides.typ          # Typst 标记的主演示内容
+├── theme.typ           # 主题样式、调色板与画布宽高比
+├── slide.typ           # 内置组件宏（#slide、#step、#chart 等）
+├── assets/
+│   └── data.csv        # 交互图表示例数据集
+└── .gitignore          # 忽略构建缓存与编译产物
+```
+
+计划实现自定义 Rust 动画 trait 时加 `--rust`（`cargo slide init my-talk --rust`）。`cargo slide new` 使用内置模板创建演示文稿，不含多余脚手架。
+
+## 使用 Typst 创作
+
+- **Slide 宏** — 每页用 `#slide(...)` 声明；编译器将编译后的矢量页与声明的 slide 数比较，内容超出垂直画布时报告具体页标题与源码行号。
+- **步骤片段** — `#step(order, effect: "...")` 在页内按顺序显示条目。
+- **演讲者备注与注释** — `SPEAKER NOTE` 与 `[COMMENT]` 块在编辑器中视觉区分，且不进入观众输出。
+- **矢量字体** — Typst 将拉丁、CJK、数学与符号解析为矢量 Bézier `<path>` 轮廓，在 Linux、macOS 与 Windows 上渲染一致，无需彩色 emoji 字体。
+- **可扩展动画** — 自定义转场算法与类着色器效果在 `slide-core` / `slide-player` 中实现 trait；`slide-theme` 提供默认主题、调色板、宽高比与 Typst 辅助宏。
+
+### 内置转场
+
+播放器内置 13 种转场：`fade`、`cut`、`slide-left`、`slide-right`、`slide-up`、`slide-down`、`zoom`、`wipe-left`、`wipe-right`、`iris`、`glitch`、`cube` 与 `particles`。
+
+## 交互图表与 SQL
+
+图表直接从 `.csv`、`.json` 或 `.db`（SQLite）文件读取表格数据，并以矢量图表渲染在幻灯片中。
+
+```typst
+// 1. 从 CSV 生成简单图表
+#chart(
+  data: "assets/data.csv",
+  type: "bar",
+  title: "Runtime Memory Benchmarks",
+  width: 100%,
+  height: 6cm
+)
+
+// 2. 内存 SQL 查询
+#chart(
+  data: "assets/telemetry.db",
+  sql: "SELECT service, p99_latency FROM traces WHERE p99_latency > 50 ORDER BY p99_latency DESC",
+  type: "bar",
+  title: "High-Latency Microservices"
+)
+
+// 3. 管道 DSL
+#chart(
+  data: "assets/metrics.json",
+  dsl: "source -> filter(fps >= 30) -> select(Framework, FPS)",
+  type: "line",
+  title: "Frame Rate Comparison"
+)
+```
+
+### HUD 数据检查器
+
+播放时点击任意图表或表格打开页内 HUD 检查器：
+
+- 在 **Bar、Line、Area、Scatter** 间切换可视化类型。
+- 应用变换预设：`TOP 5`、`SORT ▼`、`SORT ▲`、`CUM`、`% SHARE`、`MA3`。
+- 按条件过滤（如 `>50`）、排序列，并把过滤后的数据导出为 CSV。
+
+## 所见即所得编辑器（`slide-editor`）
+
+`cargo slide edit`（或独立 `slide-editor` 二进制）启动 Typora 风格的原生桌面编辑器，基于 GPUI 与 GPUI Component——无 Electron、Tauri、WebView 或 Chromium 运行时。
+
+- **三种视图模式**：实时预览（连续矢量画布，就地编辑标记并防抖重编译）、专注模式（当前页与同步编辑器）、源码模式。
+- **插入栏**：一键添加内容块（段落、标题、列表、代码、数学公式）、媒体与数据（表格、SQL 图表、视频、音频、链接）以及演示提示（演讲者备注、注释、标注、网格）。
+- **大纲侧栏**：缩略图预览卡片与大纲层级，快速导航。
+- **演讲者备注与节奏引擎**：字数统计（拉丁词 + CJK 字符）、目标演讲节奏与页面密度分析。
+- **演示健康审计**：缺失资源路径、文本过密与编译错误。
+- **多窗口与未保存保护**：多个并发窗口状态隔离；关闭有未保存修改的窗口时询问强制关闭、保存并关闭或取消。
+- **加密集成**：带图形凭据提示打开、编辑、保存加密 `.slide`；导出对话框支持口令、12/24 词 BIP-39 助记词或 YubiKey PIV 打包。
+- **导出**：PDF（矢量）、PNG（1x、2x 1080p、3x 4K）、SVG 与 `.slide` 包。
+
+## 健康检查与审计
+
+```bash
+cargo slide check    # 密度、资源路径、节奏、编译错误
+cargo slide stats    # 演示统计
+cargo slide info     # 查看 .slide 归档或元数据
+cargo slide doctor   # 诊断工具链、Typst 与媒体播放器配置
+```
+
+`cargo slide dev` 监视源文件并在播放时实时重编译；`cargo slide run` 以 60 FPS 原生播放。
+
+<CardGroup cols={2}>
+  <Card title="CLI 与交付格式" icon="terminal" href="/zh-Hans/projects/cargo-slide/cli-and-delivery">
+    命令、独立二进制、`.slide` 归档、WASM、查看器与交叉编译。
+  </Card>
+  <Card title="加密与演讲工具" icon="lock" href="/zh-Hans/projects/cargo-slide/encryption">
+    PIV 令牌、口令/助记词密钥库、反调试与白板/音频控制。
+  </Card>
+  <Card title="参考展示" icon="book" href="https://github.com/Apich-Organization/cargo-slide/tree/main/examples/geek-presentation">
+    展示引擎全部能力的 22 页演示。
+  </Card>
+  <Card title="cargo-slide 概览" icon="globe" href="/zh-Hans/projects/cargo-slide">
+    返回项目概览。
+  </Card>
+</CardGroup>

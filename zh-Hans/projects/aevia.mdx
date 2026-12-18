@@ -35,7 +35,7 @@ Aevia 跨越两个 Cargo 工作区以及同级 `rssn` 仓库实现。将**语言
 flowchart LR
     Src["源码 (.aev)"] --> Lex["aevia-syntax + aevia-resolve"]
     Lex --> Check["aevia-types + aevia-dim (DimUnifier)"]
-    Check --> Cache[".aevi v4 磁盘缓存 (bincode-next 3.2 + FNV-1a)"]
+    Check --> Cache[".aevi v5 磁盘缓存 (bincode-next 3.2 + FNV-1a)"]
     Check --> IR["aevia-ir (ANF + 闭包转换 + BooleanFacts)"]
     IR --> Eval["aevia-core (跳板 IR + Cranelift @jit + wgpu + Rayon)"]
     RSSN["rssn (Kernel Manifest + 41 个标准库内核)"] --> Check
@@ -88,3 +88,17 @@ fn main(): IO Unit = do
 - **符号推理与契约**：作用域 `assuming` 块、`Prop`、`@predicate`、`@theorem` 与可调用 `@contract` 条件在 AST 解释器和 Core IR 之间共享证明上下文，并通过 `prove_report` 解释未决目标。
 - **集合与单位系统**：Prelude 内置持久化有序映射 `Map<k, v>` 与集合 `Set<a>`，支持按上下文识别英寸 `in`、`%`、IEC 比特/字节前缀、精确有理数仿射温度换算与符号 π 角度换算。
 - **离线手册与编辑器**：双语教程、架构手册与语言规范均支持完全离线渲染 Mermaid 图表；`aevia doc` 可为本地或已缓存依赖生成独立 HTML 索引。官方维护 VS Code、JetBrains、Zed、Emacs 与 Tree-sitter 扩展包。
+
+## 深入指南
+
+<CardGroup cols={3}>
+  <Card title="语言指南" icon="book" href="/zh-Hans/projects/aevia/language">
+    量纲即类型、单位、符号与数值两阶段、模块与 41 个标准库模块。
+  </Card>
+  <Card title="编译器与运行时架构" icon="diagram-project" href="/zh-Hans/projects/aevia/compiler">
+    双工作区、`.aevi` v5 缓存、Core IR、JIT/GPU/并行执行、RSSN 桥与作用域证明。
+  </Card>
+  <Card title="工具链与注册表平台" icon="terminal" href="/zh-Hans/projects/aevia/toolchain">
+    CLI、REPL、LSP/DAP、格式化器、文档构建器、包管理器、签名注册表与 HTTP API。
+  </Card>
+</CardGroup>

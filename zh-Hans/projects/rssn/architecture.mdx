@@ -1,0 +1,117 @@
+---
+title: "rssn 架构：e-graph 核心、规则集与会话"
+description: "rssn 如何表示符号项、调度重写、隔离会话，并在 graph、rules、kernels 与 backend 模块间贯穿量纲类型。"
+---
+
+**rssn** 围绕一个理念构建：**每一次符号运算都是一次恒等变换**。诸如 `diff(f, x)` 或 `solve(eq, x)` 的请求由规则集在哈希共享的 DAG 与 e-graph 等价类上重写，直到提取器为目标阶段（闭式或数值）选出最佳等价项。
+
+非恒等计算（时间推进、离散场、粒子系统）位于 `sim`，与两半共享的纯数值 `kernels` 并列。
+
+## 请求管线
+
+```mermaid
+flowchart TB
+    Rust["Rust（api）"] --> Graph
+    FFI["C / C++ / Python / Julia / R（ffi）"] --> Graph
+    Hosts["宿主与插件（kernel 动态 ABI）"] --> Graph
+    Graph["graph：哈希共享 DAG + e-classes + 分层调度 + 提取 + dim"] --> Rules["rules：带守卫的领域恒等式"]
+    Rules --> Kernels["kernels：纯数值算法 + 数值见证"]
+    Graph --> Backend["backend：解释器 · SSA tape · Cranelift JIT · LIR · wgpu"]
+    Sim["sim：FDM · FEM · FVM · BEM · CFD · MD · SPH · 谱方法 · 多重网格"] --> Kernels
+    Graph --> IO["io：文本、LaTeX、Typst、绘图、NPY、CSV/Parquet/HDF5/netCDF"]
+```
+
+请求以 `Session::compute(term, &config)` 进入，并携带目标阶段：
+
+- **`Target::Symbolic`** — 以 `ClosedForm` 提取（不再含重型算子）。若不存在闭式，则返回最小项且 `reduced = false`。
+- **`Target::Numeric { tolerance }`** — 求值最佳项，失败时回退到内核的数值见证（区间球）。近似数绝不会作为精确值混入 e-graph。
+
+重写在哈希共享 DAG 上按层级（`Reduce` → `Normalize` → `Explore`）执行，直至不动点、预算上限或协作式取消检查点。
+
+## 模块地图
+
+| 模块 | 职责 |
+| --- | --- |
+| `graph` | 与领域无关的 e-graph 引擎：`store`（哈希共享节点、并查集类、字面量折叠）、`op`（开放算子注册表，带 `HEAVY` / `OPAQUE_ON_APPLY` / `COMMUTATIVE` 标志）、`pattern` / `subst`、`rule`（`RuleSet`、`Installer`）、`schedule`（带预算与禁用机制的分层不动点）、`window`（局部树搜索）、`extract`（`ClosedForm`、`SizeCost`）、`facts`（假设、符号与整数分析）、`eval`（区间球）、`soundness` 与 `dim*` |
+| `rules` | 每个数学领域一个 `RuleSet`；`rules::standard()` 安装全部规则集 |
+| `kernels` | 基于 `f64`、切片与 `ndarray` 的纯数值算法：求积、ODE/SDE/PDE、特殊函数、稠密/CSR/BSR 线性代数、Krylov 方法、特征值、FFT、优化、凸优化（LP/QP/SOCP/SDP）、MILP、GLM、时间序列、生存分析、MCMC、控制、网格生成、CAD、插值与任意精度 `kernels::mp` |
+| `api` | `Session`、`Term<'s>`（带重载运算符的 `Copy` 句柄）、`Config`、`Answer`、`ComputeError`、`api::cache` 与 `api::value`（`call_value`、`call_key`、`call_ho`、`fork` / `merge`、插件注册） |
+| `kernel` | 嵌入接口：签名/类型语言、动态 `Value` ABI、`CallCtx` / `OpError`、插件与回调、确定性 `KernelManifest`、`bincode-next` 编解码与 `kernel::cdylib`（`plugin-cdylib`） |
+| `dim` | 公开的量纲与单位层：`UnitDef`、`UnitRegistry`、CODATA 常数、自然/普朗克/原子/几何化单位制，并重导出 `graph::dim` |
+| `io` | 可往返文本、LaTeX、Typst、美化打印、绘图、`.npy`（`npy`）、`DataFrame`（CSV/JSON）、Parquet、HDF5 与 netCDF。编解码器将文件长度与偏移视为不可信输入，返回 `Err` 而非 panic |
+| `backend` | `Backend` trait 将闭式编译为 `Interpreter`、SSA tape IR 或 Cranelift JIT（`jit`）；`backend::device` 提供类型化内核 IR、CPU 设备、wgpu（`f32` 与 double-single `f64`）、WGSL/GLSL/OpenCL/CUDA/Metal 发射器、启动融合与数组程序 |
+| `sim` | 时间推进、场与粒子：FDM/FEM/FVM/BEM、CFD、MD、SPH、谱方法、多重网格、积分器、Ising 与量纲内核。统一入口为 `sim::scenario::run(name, json)`；`sim::schema::catalog()` 描述所有场景 |
+| `ffi` | 覆盖 `api`、`kernel::manifest` 与 `sim::scenario` 的小型 C ABI；`cbindgen` 生成 `rssn.h` / `rssn.hpp` |
+
+## 规则集
+
+标准会话共享当前单位注册表版本的规则模板与不可变清单，同时各自持有私有项图、原生对象存储与答案缓存。`rules::standard()` 安装：
+
+- **核心代数与分析**：`arith`、`elementary`、`calculus`、`poly`、`solve`、`ode`、`linalg`、`sparse_symbolic`、`holonomic`、`geometry`、`complex`、`number_theory`、`combinatorics`、`logic`、`special`、`stats`、`transforms`。
+- **数值算子**：`rules::numeric::*` 子模块（`bridge`、`decomp`、`functions`、`ode`、`resample`、`solvers`、`special`、`transform`、`conic`、`milp`、`glm`、`timeseries`、`control`、`survival`、`mcmc`、`mesh`、`mp`）、生成的动态 ABI 族（`numerical_vector`、`numerical_stats`、`numerical_special`、`numerical_matrix`）、`numerical_callback` 与 `sde`。
+- **应用数学与物理**：`variational`、`pde`、`functional`、`physics`、`physics_quantum`、`optimize`、`verify`。
+- **离散与抽象代数**：`discrete`（图、群、同调、编码、密码）、`rewriting`（Knuth–Bendix）、`lie`、`lie_structure`、`geometric_algebra`。
+- **单位与工具**：`units`、`radicals`、`cse`。
+
+每个规则集定义**算子**、带守卫的**重写**、**定义**、**内核**（返回 `Equal`、`Pinned`、`Approx` 或 `Pass`）以及算子**属性**（量纲、签名、降级、积分表）。重型算法——Risch–Bronstein / Risch–Norman、Hermite 约化、Meijer G、Gosper、Zassenhaus / Kronecker 分解、Gröbner F4/F5/FGLM/CAD、ODE/PDE 求解器、二次筛、Schreier–Sims——都作为内核实现，并把结果以等式写回。
+
+## 会话、隔离与并发
+
+每次 `Session::compute` 都会克隆规则配置模板图、导入请求、在克隆上运行引擎，并只把答案导回。`Session` 是单线程的（`RefCell`）；跨线程使用 `Session::fork` / `Session::merge`，或在绑定中使用 `TermRef`（`Copy + Send + Sync`）。
+
+- **缓存**（`api::cache`、`CachePolicy`）：答案以请求节点、模板与影响结果的 `Config` 指纹为键记忆化（墙钟超时不缓存）。可选的**引理**缓存重型子请求的闭式。注册插件或单位会清空两张表。
+- **批处理**（`Session::compute_all`）：入口处快照命中与引理，未命中在 worker 克隆上运行（每个 Rayon worker 至多两个私有任务），并按输入顺序导回答案。`execution` 遵循 `RAYON_NUM_THREADS`；`kernels::reuse` 池化有界 FFT 计划与暂存缓冲区。
+- **增量匹配**：等价类记录 `Graph::touched` 纪元，使深度 `d` 重写与窗口遍历跳过未变子图（`RSSN_FULL_SEARCH=1` 关闭跳过）。`Engine` 为每个程序构建一次 `TierIndex`，惰性索引算子，并按图修订号记忆化事实与失败的窗口单元。
+- **并行分层与剖析**：`Engine::apply_tier` 从 512 个候选节点起并行搜索重写批次，并按确定性顺序串行提交。设置 `RSSN_PROFILE_RULES=1` 可按规则统计。
+- **取消**：运行在不动点、预算上限或协作式 `rssn::cancellation` 检查点终止。
+
+## 图中的量纲
+
+`graph::dim` 为每个标量项赋予精确有理数或有理函数指数（`x^n`、`x^(a+b)`、`x^(1/n)`），并统一未知符号与多态插件签名。每个标准算子都必须附带 `DimRule`。
+
+- `DimensionMode::Advisory`（默认）将冲突记录到 `Answer::diagnostics`。
+- `DimensionMode::Strict` 遇到阻断性发现时抛出 `ComputeError::Dimension`。
+- `Config::bypass_dimension_checks` 保留诊断并继续；`DimensionMode::Off` 跳过分析。
+
+严格模式检查调用方给出的表达式，而不是化简后的等价式：若 `x` 是长度，`ln(exp(x))` 会被拒绝，因为 `exp` 要求无量纲参数。
+
+## 诊断
+
+当求值器拒绝参数时，引擎保持该调用不被约简。`kernel::diag` 在不影响约简的前提下暴露原因：
+
+- 求值器调用 `diag::fail(kind, arg, ...)`，仅当收集器激活时在线程局部收集 `Diag { op, arg, kind, message }`。
+- `Session::apply_diag` 与 `Session::explain` 在 `diag::capture` 下于调用线程重跑未约简调用。
+- `From<Diag> for OpError` 将发现映射为 `OpError::HostDiagnostic`（`rssn.diag.<kind>`）。
+
+## 任意精度
+
+`graph::number::Number` 只保存整数、有理数或 `f64`。任意精度是 `kernels::mp` 中的值级设施：
+
+| 层 | 内容 |
+| --- | --- |
+| `kernels::mp::real` | `Real`（`mant * 2^exp`）在 `BigInt` 中精确计算，每次运算舍入一次 |
+| `kernels::mp::funcs` | 返回严格 `Ball` 包围的超越函数，以及缓存的常数（`pi`、`e`、`ln 2`、`sqrt 2`、黄金比例） |
+| `kernels::mp::decimal` | 精确十进制 I/O；仅当两端点舍入一致时渲染 `Ball` |
+
+`rules::numeric::mp` 以十进制字符串字面量在项图中携带数值，从而可哈希共享与缓存。`mp_eval` 按 Ziv 策略提升精度，最高 `MAX_BITS`（约 9,800 位十进制数字）。
+
+## 扩展 rssn
+
+- **新增算子或领域** — 通过 `Config::with` 或 `Session::with_rules` 添加 `RuleSet`，包含 `DimRule` 与 `Signature`（或 `DynamicReason`）。
+- **外部插件** — 通过 `Session::register` 或 `plugin-cdylib` 注册。
+- **积分形式、降级、后端** — 扩展 `rules::calculus::IntegralTable`，挂接 `backend::Lowering`，或实现 `backend::Backend`。
+
+<CardGroup cols={2}>
+  <Card title="符号推理" icon="scale-balanced" href="/zh-Hans/projects/rssn/symbolic-reasoning">
+    作用域前提、证明重放、条件重写与可验证积分。
+  </Card>
+  <Card title="数值与后端" icon="microchip" href="/zh-Hans/projects/rssn/numerics-and-backends">
+    数值契约、tape/JIT/LIR 执行、wgpu 设备与仿真加速。
+  </Card>
+  <Card title="嵌入与构建" icon="plug" href="/zh-Hans/projects/rssn/embedding-and-building">
+    内核清单、宿主回调、C ABI、四种语言绑定与 Bazel/Cargo 目标。
+  </Card>
+  <Card title="源码参考" icon="book" href="https://github.com/Apich-Organization/rssn/blob/main/ARCHITECTURE.md">
+    GitHub 上的完整实现参考。
+  </Card>
+</CardGroup>

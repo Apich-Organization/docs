@@ -96,3 +96,20 @@ s = rssn.Session()
 x = s.sym("x")
 print(s.compute(rssn.diff(rssn.sin(x) * rssn.cos(x), x)).text)  # cos(2*x)
 ```
+
+## 深入指南
+
+<CardGroup cols={2}>
+  <Card title="架构：e-graph 核心与会话" icon="diagram-project" href="/zh-Hans/projects/rssn/architecture">
+    请求管线、模块地图、规则集、会话隔离、缓存与任意精度。
+  </Card>
+  <Card title="符号推理与可验证积分" icon="scale-balanced" href="/zh-Hans/projects/rssn/symbolic-reasoning">
+    演绎上下文、CERG–TPK 证明轨迹、SOS 事实、积分判定与交换证书。
+  </Card>
+  <Card title="数值、后端与设备" icon="microchip" href="/zh-Hans/projects/rssn/numerics-and-backends">
+    数值契约、回调求解器、tape/JIT/LIR 执行、wgpu 精度与仿真加速。
+  </Card>
+  <Card title="嵌入、绑定与构建" icon="plug" href="/zh-Hans/projects/rssn/embedding-and-building">
+    内核清单、宿主回调、插件、C ABI、四种语言绑定与 Bazel/Cargo 目标。
+  </Card>
+</CardGroup>

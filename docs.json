@@ -27,13 +27,74 @@
           {
             "group": "Projects",
             "pages": [
-              "projects/dtact",
-              "projects/ensia",
-              "projects/bincode-next",
-              "projects/rssn",
-              "projects/cargo-slide",
-              "projects/virtue",
-              "projects/aevia"
+              {
+                "group": "dtact",
+                "pages": [
+                  "projects/dtact",
+                  "projects/dtact/scheduler",
+                  "projects/dtact/dtact-util",
+                  "projects/dtact/ffi-and-architectures"
+                ]
+              },
+              {
+                "group": "ensia",
+                "pages": [
+                  "projects/ensia",
+                  "projects/ensia/passes",
+                  "projects/ensia/pipeline-and-config",
+                  "projects/ensia/evaluation-and-ctf"
+                ]
+              },
+              {
+                "group": "bincode-next",
+                "pages": [
+                  "projects/bincode-next",
+                  "projects/bincode-next/wire-format",
+                  "projects/bincode-next/features",
+                  "projects/bincode-next/migration"
+                ]
+              },
+              {
+                "group": "rssn",
+                "pages": [
+                  "projects/rssn",
+                  "projects/rssn/architecture",
+                  "projects/rssn/symbolic-reasoning",
+                  "projects/rssn/numerics-and-backends",
+                  "projects/rssn/embedding-and-building"
+                ]
+              },
+              {
+                "group": "cargo-slide",
+                "pages": [
+                  "projects/cargo-slide",
+                  "projects/cargo-slide/authoring",
+                  "projects/cargo-slide/cli-and-delivery",
+                  "projects/cargo-slide/encryption"
+                ]
+              },
+              {
+                "group": "virtue",
+                "pages": [
+                  "projects/virtue",
+                  "projects/virtue/derive-guide"
+                ]
+              },
+              {
+                "group": "aevia",
+                "pages": [
+                  "projects/aevia",
+                  "projects/aevia/language",
+                  "projects/aevia/compiler",
+                  "projects/aevia/toolchain"
+                ]
+              },
+              {
+                "group": "cargo-jit (experimental)",
+                "pages": [
+                  "projects/cargo-jit"
+                ]
+              }
             ]
           },
           {
@@ -42,6 +103,14 @@
               "guides/architecture",
               "guides/security-and-releases",
               "guides/community-and-support"
+            ]
+          },
+          {
+            "group": "Policies",
+            "pages": [
+              "policies/contributor-policy",
+              "policies/security-policy",
+              "policies/code-of-conduct"
             ]
           }
         ]
@@ -59,13 +128,74 @@
           {
             "group": "维护项目",
             "pages": [
-              "zh-Hans/projects/dtact",
-              "zh-Hans/projects/ensia",
-              "zh-Hans/projects/bincode-next",
-              "zh-Hans/projects/rssn",
-              "zh-Hans/projects/cargo-slide",
-              "zh-Hans/projects/virtue",
-              "zh-Hans/projects/aevia"
+              {
+                "group": "dtact",
+                "pages": [
+                  "zh-Hans/projects/dtact",
+                  "zh-Hans/projects/dtact/scheduler",
+                  "zh-Hans/projects/dtact/dtact-util",
+                  "zh-Hans/projects/dtact/ffi-and-architectures"
+                ]
+              },
+              {
+                "group": "ensia",
+                "pages": [
+                  "zh-Hans/projects/ensia",
+                  "zh-Hans/projects/ensia/passes",
+                  "zh-Hans/projects/ensia/pipeline-and-config",
+                  "zh-Hans/projects/ensia/evaluation-and-ctf"
+                ]
+              },
+              {
+                "group": "bincode-next",
+                "pages": [
+                  "zh-Hans/projects/bincode-next",
+                  "zh-Hans/projects/bincode-next/wire-format",
+                  "zh-Hans/projects/bincode-next/features",
+                  "zh-Hans/projects/bincode-next/migration"
+                ]
+              },
+              {
+                "group": "rssn",
+                "pages": [
+                  "zh-Hans/projects/rssn",
+                  "zh-Hans/projects/rssn/architecture",
+                  "zh-Hans/projects/rssn/symbolic-reasoning",
+                  "zh-Hans/projects/rssn/numerics-and-backends",
+                  "zh-Hans/projects/rssn/embedding-and-building"
+                ]
+              },
+              {
+                "group": "cargo-slide",
+                "pages": [
+                  "zh-Hans/projects/cargo-slide",
+                  "zh-Hans/projects/cargo-slide/authoring",
+                  "zh-Hans/projects/cargo-slide/cli-and-delivery",
+                  "zh-Hans/projects/cargo-slide/encryption"
+                ]
+              },
+              {
+                "group": "virtue",
+                "pages": [
+                  "zh-Hans/projects/virtue",
+                  "zh-Hans/projects/virtue/derive-guide"
+                ]
+              },
+              {
+                "group": "aevia",
+                "pages": [
+                  "zh-Hans/projects/aevia",
+                  "zh-Hans/projects/aevia/language",
+                  "zh-Hans/projects/aevia/compiler",
+                  "zh-Hans/projects/aevia/toolchain"
+                ]
+              },
+              {
+                "group": "cargo-jit（实验性）",
+                "pages": [
+                  "zh-Hans/projects/cargo-jit"
+                ]
+              }
             ]
           },
           {
@@ -74,6 +204,14 @@
               "zh-Hans/guides/architecture",
               "zh-Hans/guides/security-and-releases",
               "zh-Hans/guides/community-and-support"
+            ]
+          },
+          {
+            "group": "组织政策",
+            "pages": [
+              "zh-Hans/policies/contributor-policy",
+              "zh-Hans/policies/security-policy",
+              "zh-Hans/policies/code-of-conduct"
             ]
           }
         ]

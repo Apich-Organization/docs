@@ -1,0 +1,127 @@
+---
+title: "Aevia Language Guide: Dimensions as Types"
+description: "Aevia's type system, dimension algebra, units, symbolic and numeric phases, modules, and standard library."
+---
+
+**Aevia** is a pure functional language for scientific computing in which **dimensions are part of the type system**. A quantity is not a number with a run-time tag; its type records its physical dimension. The compiler rejects `3 m + 2 s`, `sin(3 kg)`, and `exp(1 m)` before any code runs.
+
+> Aevia makes the dimension of a quantity a type, the unit a compile-time scale, the formula a first-class value, and the numeric result a deliberate request.
+
+## Design Goals
+
+1. **Dimensional correctness by construction** — addition, subtraction, and comparison require equal dimensions; multiplication, division, and powers combine them by dimension algebra; transcendental functions require dimensionless arguments.
+2. **Symbolic and numeric work are two phases of one language** — the same expression simplifies to closed form or evaluates at a point.
+3. **Code that reads like mathematics** — unit literals (`9.81 m/s^2`), Unicode identifiers (`Δt`), infix operators, the pipe `|>`, pattern matching.
+4. **A pure core with explicit effects** — no mutable state or implicit IO; effects are confined to `IO`, so pure functions can be parallelised, cached, differentiated, and substituted freely.
+5. **Predictable performance** — strict evaluation; tensor rank is in the type and shape is known at run time; hot spots drop into RSSN kernels and JIT; symbolic search budgets are explicit.
+6. **A small core and a thick standard library** — mathematics, units, linear algebra, statistics, ODE/PDE, and plotting live in the library.
+7. **Errors that teach** — a dimension error names the dimensions on both sides and suggests a likely fix.
+
+Non-goals: no manual memory management or `unsafe`, no proof-assistant dependent types, no Python embedding, no user-defined syntax or macros, and no automatic parallelism (use explicit primitives such as `par_map`).
+
+## Quick Tour
+
+```aevia
+module Kinematics
+
+open Units.SI
+import Math { sqrt }
+
+let g = 9.80665 m/s^2
+
+fn fall_time(h: Float[L]): Float[T] =
+    sqrt(2 * h / g)
+
+fn main(): IO Unit = do
+    let h = 20.0 m
+    println("fall time from {h} = {fall_time(h)}")
+```
+
+```console
+$ aevia run kinematics.aev
+fall time from 20.0 m = 2.0196199771025523 s
+```
+
+`h : Float[L]` and `g : Real[L/T^2]`; dimension algebra gives `2 * h / g` the dimension `T^2`, and `sqrt` halves the exponent, yielding `Float[T]`. Write `h + g` and the program does not run.
+
+```aevia
+fn energy(x: Real[Length]): Real[Energy] = (2 N/m) * x^2 / 2
+
+test "restoring force at three metres" =
+    let gradient = diff(energy)
+    approx(-gradient(3 m)) == Ok(-6.0 N)
+```
+
+## Type System
+
+- **Kinds and types**: scalars `Scalar<ρ, δ>` (surface `Int`, `Real[d]`, `Float[d]`, `Complex[d]`), records with rows, variants, type schemes, tensors, and functions.
+- **Inference**: bidirectional checking, generalisation, weak variables, and the value restriction.
+- **Numeric tower and promotion**: a promotion lattice with static limits on powers and explicit rules for transcendental functions.
+- **Tensors**: rank and shape in types, literal syntax, element-wise operations, rank-dispatched `@`, indexing, and dimension rules for reductions and linear algebra.
+- **Records, rows, variants**: row unification, record update, exhaustiveness, and positivity of recursive types.
+- **Functions, closures, tail calls**: explicit closures, tail-call marking for trampolined execution, and no implicit mutation.
+
+### Dimensions
+
+Base dimensions are `Length`, `Mass`, `Time`, `Current`, `Temperature`, `Amount`, and `Luminosity`, with derived aliases such as `L`, `T`, `M`, `Energy`. A dimension is a product of bases raised to exponents; exponents support exact rationals, variables, and rational functions over symbolic atoms.
+
+- **Unification** divides the two dimensions and isolates each variable with a nonzero rational exponent, substituting transitively. Residual concrete exponents are mismatches; residual symbolic exponent equations become constraints.
+- **Dimension polymorphism** generalises dimension variables; rigid parameters and weak variables follow the specification.
+- **Operator rules** cover scalars, tensors, calculus (`diff` divides by the variable's dimension, `integral` multiplies), statistics, and containers.
+- **Zero and infinity** are dimension-polymorphic (`Any`); `NonMetric` marks predicates, labels, and containers.
+- **Dynamic dimensions (`Dyn`)** cross the boundary with external data and RSSN calls; `Dyn` operations are checked at run time.
+- **Unit values** carry dimension, scale, and optional affine offset. Angles, ratios, and information units have dimension `1`.
+
+### Units
+
+- Unit literals such as `9.81 m/s^2`, `30 cm`, `2 KiB`, and `3.5 in` (contextual inches), plus `%`, IEC bit/byte prefixes, and rational powers.
+- **Affine points**: `degC` and `degF` identify points; point scaling, point exponentiation, and point addition are rejected. `quantity(20, degC) + quantity(2, K)` adds a temperature difference to a point.
+- **Exact conversions**: rational or π-valued scales preserve identities such as `sin(quantity(30, deg)) = sin(π/6)`; temperature conversions use exact rationals and angle conversions retain symbolic π factors.
+
+## Symbolic and Numeric Phases
+
+Symbolic and numeric evaluation are two phases of the same expression; the backend (RSSN) supplies units, dimensional inference, rewriting, numeric kernels, JIT compilation, and physics simulation.
+
+- `diff(f)`, `simplify`, `solve`, `integral`, and `approx` request symbolic or numeric work from the session.
+- `assuming p { ... }` refines an expression under a proposition; `by_cases` builds an `exact_ite` when a proposition is undecidable.
+- `prove_report` checks a typed goal and reports which premises or polynomial certificates (Bernstein, SOS, CAD) establish it, with abductive diagnostics when unresolved.
+- `explain_interchange`, `swap_measure_integrals`, and convergence explanations expose certified calculus transformations.
+- Callable `@contract` conditions survive aliasing, generic forwarding, and interface serialization.
+
+```aevia
+let x = symbol("x")
+let y = symbol("y")
+fn refined_sqrt(t: Real): Real = assuming t > 0 { simplify(sqrt(t^2)) }
+
+test "automated SOS proving and scoped simplification" =
+    let sos = match prove_report(x^4 + 2 * y^2 + 1 > 0) with
+        | Ok(r) -> r.status == "Proven"
+        | Err(_) -> false
+    sos && approx(refined_sqrt(3)) == Ok(3.0)
+```
+
+## Modules, Packages & Tests
+
+- Modules use `module`, `open`, `import`, and qualified names; visibility is explicit; imports respect selected exports and local aliases.
+- Packages use `aevia.toml` manifests and lockfiles; `aevia init` scaffolds a project; `aevia-pkg` resolves, verifies, and publishes packages to the signed registry.
+- Tests use `test "name" = ...` expressions; `aevia test` runs them; `aevia check` validates `main`.
+- The standard library is part of the language: Prelude, `Math`, `LinearAlgebra` (dense and sparse), `Calculus`, `Solve`/`Optimize`, `Stats`, `FFT`/`Interpolate`, `ODE`/`SDE`/`PDE`, `Data`, `Plot`, `Test`, `Measurement`, `Complex`, `NumberTheory`/`Combinatorics`/`Geometry`, `Physics`/`Simulate`, `Device`, and the `Rssn_*` domain modules. The implementation ships **41 modules** (`calc`, `complex`, `dist`, `fft`, `geom`, `interp`, `linalg`, `npy`, `number`, `ode`, `pde`, `sde`, `sim`, `sparse`, `special`, `stats`, `table`, and embedded `.aev` sources).
+
+## Language Specification
+
+The normative specification lives in the repository (`spec/en/`): lexical structure, syntax, type system, dimensions, units, semantics, modules, standard library, runtime, backend mapping, rationale, extensibility, grammar, and diagnostics. Conformance uses RFC 2119 keywords; a conforming implementation must accept every program in the test corpus and reject every ill-typed program with the specified diagnostic category.
+
+<CardGroup cols={2}>
+  <Card title="Aevia Book" icon="book" href="https://aevia.apich.org/book?lang=en">
+    Step-by-step manual with runnable exercises.
+  </Card>
+  <Card title="Standard Library Reference" icon="books" href="https://aevia.apich.org/stdlib?lang=en">
+    All 41 modules, signatures, dimensions, and examples.
+  </Card>
+  <Card title="Compiler Architecture" icon="diagram-project" href="/projects/aevia/compiler">
+    Dual workspaces, IR, cache, JIT, and the RSSN bridge.
+  </Card>
+  <Card title="Toolchain & Platform" icon="terminal" href="/projects/aevia/toolchain">
+    CLI, LSP/DAP, package manager, and registry.
+  </Card>
+</CardGroup>

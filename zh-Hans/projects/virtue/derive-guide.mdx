@@ -1,0 +1,117 @@
+---
+title: "virtue 派生宏指南"
+description: "使用 virtue-next 编写 Rust #[proc_macro_derive]：解析结构与枚举、类型化代码生成、辅助属性与带位置信息的编译错误。"
+---
+
+**virtue**（发布为 **`virtue-next`**）是轻量级库，用于以声明式方式编写 Rust 过程 `#[proc_macro_derive]` 宏，无需引入重型解析器依赖。`bincode_derive-next` 及 Apich 生态中其他派生密集的 crate 依赖它保持宏编译时间低。
+
+## 设计目标
+
+- **零必需依赖**（`proc-macro2` 仅在特性开关后可选），编译快。
+- **声明式、类型检查的代码生成**，替代 `quote!` 字符串模板。
+- **现代 Rust 基线**（1.57+），并针对 `bincode-next` 等流行 crate 设计。
+- **严格语义化版本**：次版本发布绝不含破坏性 API 变更。
+
+```toml
+[dependencies]
+virtue-next = "0.1"
+```
+
+## 最小派生宏
+
+```rust
+use virtue::prelude::*;
+
+#[proc_macro_derive(YourDerive, attributes(some, attributes, go, here))]
+pub fn derive_your_derive(input: TokenStream) -> TokenStream {
+    derive_your_derive_inner(input)
+        .unwrap_or_else(|error| error.into_token_stream())
+}
+
+fn derive_your_derive_inner(input: TokenStream) -> Result<TokenStream> {
+    let parse = Parse::new(input)?;
+    let (mut generator, body) = parse.into_generator();
+    match body {
+        Body::Struct(body) => {
+            generator
+                .impl_for("YourTrait")?
+                .generate_fn("your_fn")
+                .with_self_arg(FnSelfArg::RefSelf)
+                .body(|fn_body| {
+                    fn_body.push_parsed("println!(\"Hello world\");")?;
+                    Ok(())
+                })?;
+        }
+        Body::Enum(body) => {
+            // 遍历 body.variants 生成 match 分支。
+            generator
+                .impl_for("YourTrait")?
+                .generate_fn("your_fn")
+                .with_self_arg(FnSelfArg::RefSelf)
+                .body(|fn_body| {
+                    fn_body.push_parsed("println!(\"Hello world\");")?;
+                    Ok(())
+                })?;
+        }
+    }
+    generator.finish()
+}
+```
+
+生成：
+
+```rust,ignore
+impl YourTrait for <Struct or Enum> {
+    fn your_fn(&self) {
+        println!("Hello world");
+    }
+}
+```
+
+## 核心 API 概览
+
+| 类型 / 方法 | 职责 | 说明 |
+| --- | --- | --- |
+| `Parse::new(input)` | 解析结构或枚举 `TokenStream` | 提取泛型、生命周期、可见性与辅助属性 |
+| `Parse::into_generator()` | 返回 `(Generator, Body)` | `Body::Struct` 或 `Body::Enum` |
+| `Generator::impl_for("Trait")` | 开始 `impl Trait for Type` | 自动复制泛型参数与 `where` 子句 |
+| `FnBuilder` | 声明函数签名、参数与主体 | 通过 `FnSelfArg` 支持 `self`、`&self`、`&mut self` 与自定义接收者 |
+| `StreamBuilder` | 类型化 token 流累加器 | 以受检构建器调用替代 `quote!` 模板 |
+| `Error` | 带位置信息的宏诊断 | 通过 `into_token_stream()` 直接转为 `compile_error!` |
+
+## 处理结构、枚举与属性
+
+- **结构字段**：匹配 `Body::Struct(s)` 并检查 `s.fields`（`Fields::Tuple`、`Fields::Struct`、`Fields::Unit`）以逐字段生成逻辑。
+- **枚举变体**：匹配 `Body::Enum(e)` 并遍历 `e.variants`，生成带变体索引或判别值处理的穷尽 `match` 分支。
+- **辅助属性**：实现 `FromAttribute` 或检查结构、变体与字段上的 `attributes`；用带精确位置的 `Error::custom_at(...)` 报告问题，使 rustc 指向出错 token。
+- **泛型**：`impl_for` 携带泛型参数与 `where` 子句；为生成代码添加约束时使用生成器的类型参数辅助方法。
+
+## 特性开关
+
+| 特性 | 作用 |
+| --- | --- |
+| `proc-macro2` | 可选桥接，供需要 `proc_macro2` 类型的工具使用；默认关闭 |
+
+## 仓库结构
+
+| 路径 | 职责 |
+| --- | --- |
+| `src/parse/` | token 流解析器：`data_type.rs`、`body.rs`（结构与枚举）、`attributes.rs`、`generics.rs`、`visibility.rs` |
+| `src/generate/` | 类型化构建器：`generator.rs`、`impl.rs`、`impl_for.rs`、`gen_struct.rs`、`gen_enum.rs`、`generate_item.rs`、`generate_mod.rs`、`stream_builder.rs` |
+| `src/error.rs` & `src/utils.rs` | 带位置信息的 `Error` 与 token 流辅助 |
+| `test/` & `test/derive/` | 端到端过程宏集成工作区（结构、枚举、泛型、生命周期、属性） |
+
+<CardGroup cols={2}>
+  <Card title="API 参考" icon="book" href="https://docs.rs/virtue-next">
+    `virtue::prelude`、`Parse` 与 `Generator` 的生成 rustdoc。
+  </Card>
+  <Card title="GitHub 仓库" icon="github" href="https://github.com/Apich-Organization/virtue">
+    源码、集成测试与 issue 跟踪。
+  </Card>
+  <Card title="virtue 概览" icon="globe" href="/zh-Hans/projects/virtue">
+    返回项目概览。
+  </Card>
+  <Card title="贡献政策" icon="scale-balanced" href="/zh-Hans/policies/contributor-policy">
+    工作流、许可与 AI 辅助贡献规则。
+  </Card>
+</CardGroup>

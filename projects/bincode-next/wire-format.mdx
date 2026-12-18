@@ -1,0 +1,135 @@
+---
+title: "bincode-next Wire Format Specification"
+description: "Byte-level layout of bincode-next: endianness, primitive encodings, varint and fixint integers, collections, strings, enums, bit-packed structs, and CBOR mode."
+---
+
+`bincode-next` uses a compact, zero-fluff encoding: the encoded size of a value is the same as or smaller than its in-memory size in a running Rust program. There are no field names, type tags, or padding on the wire — the decoder must know the schema, and the configuration is always an explicit argument to every call.
+
+## Definitions
+
+- **Variant** — a specific constructor or case of an enum type.
+- **Variant payload** — the associated data of a specific variant.
+- **Discriminant** — a unique identifier for an enum variant, typically an integer.
+- **Basic types** — primitives with a direct, well-defined binary representation.
+
+## Endianness
+
+The default byte order is **little-endian**: multi-byte values are encoded least-significant byte first. Configure with `with_big_endian()` or `with_little_endian()`.
+
+- Multi-byte integers and floats are affected by endianness.
+- Single-byte values (`u8`, `i8`) are not.
+- Struct and collection order is never changed by endianness.
+
+## Basic Types
+
+| Type | Encoding |
+| --- | --- |
+| `bool` | One byte: `false` = `0`, `true` = `1`. Any other value raises `DecodeError::InvalidBooleanValue` |
+| Integers | Per the configured `IntEncoding`; signed integers use two's complement |
+| `f32` / `f64` | IEEE 754-2008 binary32 / binary64; subnormals, quiet NaN, and signaling NaN bit patterns are preserved exactly |
+| `char` | 32-bit unsigned Unicode scalar value, valid in `0x0000..=0xD7FF` and `0xE000..=0x10FFFF`; otherwise `DecodeError::InvalidCharEncoding` |
+
+## IntEncoding
+
+### VarintEncoding (default for `config::standard()`)
+
+Encoding an unsigned integer `u`:
+
+| Range | Wire bytes |
+| --- | --- |
+| `u < 251` | One byte with value `u` |
+| `251 <= u < 2^16` | Literal `251`, then `u16` |
+| `2^16 <= u < 2^32` | Literal `252`, then `u32` |
+| `2^32 <= u < 2^64` | Literal `253`, then `u64` |
+| `2^64 <= u < 2^128` | Literal `254`, then `u128` |
+
+`usize` is encoded as `u64` and `isize` as `i64`. Signed varints are zig-zag encoded before applying the unsigned rules.
+
+### FixintEncoding (used by `config::legacy()`)
+
+- Fixed-size integers (`u16..u128`, `i16..i128`) are written directly in the configured endianness.
+- Enum discriminants are encoded as `u32`.
+- Lengths and `usize` are encoded as `u64`.
+
+## Collections
+
+- **Variable-length collections** (`Vec`, `String`, maps, sets) write their length first using the configured `IntEncoding`, followed by each entry in order.
+- **Fixed-length arrays** never encode their length; elements follow strictly in sequence.
+- **`String` / `&str`** are UTF-8 byte sequences: length first, then raw bytes, with no null terminator or BOM.
+
+## Structs & Enums
+
+- **Structs**: fields are encoded in declaration order with no field names or padding.
+- **Enums**: the discriminant is encoded first (varint or `u32` fixint, or `ceil(log2(N))` bits under bit-packing when all variants are unit variants), followed by the variant payload fields in order.
+- **`Option<T>`**: a discriminant (`0` for `None`, `1` for `Some`) followed by the payload when present.
+
+## Bit-Packed Layout
+
+When `BitPacking` is enabled via `config.with_bit_packing()` and a type derives `BitPacked`, consecutive `#[bincode(bits = N)]` fields share bytes at bit granularity.
+
+**Layout principles:**
+
+- Fields are packed into the smallest number of bytes that can contain them.
+- Bits fill from the least significant bit (LSB) to the most significant bit (MSB) of each byte.
+- A field spanning a byte boundary continues from the LSB of the next byte.
+- After all bit-packed fields are encoded, the bit buffer is flushed and any remaining bits in the last byte are zero-padded to the next byte boundary.
+
+**Supported fields:** integers with explicit bit widths, `bool` (1 bit), and enums whose variants are all unit variants (discriminant takes `ceil(log2(N))` bits). With `static-size`, `PACKED_MAX_SIZE` gives the tighter worst-case bound when packing is active.
+
+```rust
+use bincode_next::{config, BitPacked};
+
+#[derive(BitPacked, PartialEq, Debug)]
+struct Telemetry {
+    #[bincode(bits = 1)]
+    is_active: bool,
+    #[bincode(bits = 1)]
+    has_error: bool,
+    #[bincode(bits = 3)]
+    mode: u8,
+}
+
+let cfg = config::standard().with_bit_packing();
+let t = Telemetry { is_active: true, has_error: false, mode: 5 };
+assert_eq!(bincode_next::encode_to_vec(&t, cfg).unwrap().len(), 1);
+```
+
+## Configuration-Dependent Extensions
+
+These options extend the base format; the decoder must use the same configuration (schema fingerprints make mismatches detectable):
+
+| Option | Wire effect |
+| --- | --- |
+| `.with_fingerprint()` | Prefixes a 64-bit schema hash covering field names, types, order, and the full configuration (format, endianness, integer encoding, CBOR options). A mismatch returns `DecodeError::SchemaHashMismatch` |
+| `.with_cbor_format()` | Switches the entire message to RFC 8949 CBOR encoding; all derives work unchanged |
+| `.with_deterministic_cbor()` | Canonical CBOR (sorted map keys, shortest-form integers) suitable for hashing or signing |
+| `.with_limit::<N>()` | Enforces a strict byte allocation ceiling during decoding |
+| `zero-copy` types | Flat byte blobs with `#[repr(C, u8)]` layout and self-relative pointers (`RelativePtr<T, OFFSET_SIZE>`) readable as typed references without a deserialization step |
+| `async-fiber` | Async decoding over `futures_io::AsyncRead` using Unified Fiber-backed Async (UFA); the wire bytes are identical |
+
+## Performance Notes
+
+The wire format is independent of implementation strategy, but decoders can exploit:
+
+1. **SIMD varint scanning** — scanning runs of single-byte varints (values `0..250`) with SSE2 on x86_64 and NEON on AArch64; selected automatically by target architecture.
+2. **Bulk copy** — under fixint encoding, slices can be copied with `memcpy` when the target endianness matches.
+3. **Single-pass allocation** — pre-allocate collections and read into uninitialized memory to avoid zero-initialization overhead.
+
+## Compatibility
+
+`bincode-next` is wire-compatible with `bincode` 2.x under the same configuration and supports legacy 1.x layouts through `config::legacy()` (fixint, little-endian; add `.with_variable_int_encoding()` for 1.3+ defaults). The `compatibility/` workspace runs cross-version tests against both lines.
+
+<CardGroup cols={2}>
+  <Card title="Features & APIs" icon="puzzle-piece" href="/projects/bincode-next/features">
+    Bit-packing, zero-copy, static-size, fingerprints, CBOR, serde, and async fibers.
+  </Card>
+  <Card title="Migration Guide" icon="arrow-right-arrow-left" href="/projects/bincode-next/migration">
+    Moving from bincode 1.x/2.x, serde, and `Options` to `Configuration`.
+  </Card>
+  <Card title="Specification on GitHub" icon="book" href="https://github.com/Apich-Organization/bincode/blob/main/docs/spec.md">
+    Canonical wire-format specification.
+  </Card>
+  <Card title="bincode-next Overview" icon="globe" href="/projects/bincode-next">
+    Back to the project overview.
+  </Card>
+</CardGroup>

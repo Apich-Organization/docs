@@ -1,0 +1,105 @@
+---
+title: "rssn 数值方法、执行后端与设备"
+description: "rssn 的数值算子契约、回调驱动求解器、tape/JIT/LIR 执行、wgpu 设备、double-single 精度与仿真加速。"
+---
+
+`rssn` 分离三件事：**算什么**（内核与类型化数值算子）、**如何把闭式变成可调用函数**（后端）、**批量数据在哪运行**（CPU 或 wgpu 设备）。
+
+## 选择数值接口
+
+`rules::numeric` 下的字面量项算子接受数字、列表与方法符号。未解析的输入或失败的前置条件会使调用保持符号形式；可用 `Session::apply_diag` 查看数值拒绝原因。接口中出现的索引均为零基。
+
+类型化数值 ABI 还暴露受检记录、张量与会话持有的模型：可复用的 CHOL/LU 与多重网格状态、张量列代数、复变换数据、受检同伦证书，以及带求解器专属控制的 ODE/SDE 对象。可在 `KernelManifest` 或 `aevia rssn` 中查询可调用名称与签名。
+
+## 输入与结果策略
+
+| 领域 | 策略 |
+| --- | --- |
+| 稠密线性代数 | 受检内核区分非有限数据、形状违规与奇异分解。秩亏问题使用 `pinv`、`lstsq_svd`、`null_space` 或 `orth` 并给出合适的奇异值阈值 |
+| 矩阵函数 | 对称 `sqrtm`、`logm`、`powm_psd` 使用谱方法；对称矩阵的对数与负幂要求正特征值。一般实数方法使用 Denman–Beavers 或逆缩放平方 |
+| 统计 | 各算子有自己的缺失与空数据策略。`percentile` 的 `p` 取 `[0, 100]`。生存函数路径保留小尾部概率，不通过减去舍入为 1 的 CDF 计算 |
+| 特殊函数 | 极点与分支割线处按文档取值；非法参数可产生 NaN。复 `ln_gamma` 为解析分支；`LambertW` 接受分支索引；接近浮点极限时保留缩放尾部 |
+| 精确整数算法 | 64 位模运算使用更宽的精确中间值；`is_prime` 对 `u64` 确定性；分解使用 Pollard–Brent；`checked_lcm` 报告溢出 |
+| 求积 | Tanh–sinh 处理可积端点奇性；自适应 Gauss–Kronrod 给出误差估计；`integrate_gk_breakpoints` 在已知间断处拆分；`levin_adaptive` 针对振荡积分；Simpson 与 Romberg 强制工作上限 |
+| ODE、SDE 与求根 | 方法专属的求值或步数上限与类型化失败。刚性确定性问题有隐式方法。SDE 方法包含漂移隐式选项，支持 Itô 或 Stratonovich 演算。Brent 要求符号括号或端点根 |
+
+## 回调驱动求解器
+
+`numerical_callback` 规则集通过与其他算子相同的清单与动态调用协议注册串行、带效应的数值操作。末尾的函数参数是注册在调用 `CallCtx` 中的 `CallbackRef`；回调库在注册时快照其具体签名。
+
+| 算子 | 回调 | 结果字段 |
+| --- | --- | --- |
+| `num_integrate` | `Float[D] -> Float[E]` | `value: Float[D*E]`、`error`、`evaluations`、`converged` |
+| `num_brent` / `num_brent_with_bracket` | `Float[D] -> Float[E]` | `root: Float[D]`、`evaluations`、可选 `bracket` |
+| `num_least_squares` | `Tensor<1, Float[D]> -> Tensor<1, Float[E]>` | `x`、`residual_norm`、迭代与求值计数、`converged`、`status` |
+| `num_ode_dopri5`、`num_ode_rosenbrock23`、`num_ode_radau5`、`num_ode_bdf` | `(Float[D], Tensor<1, Float[E]>) -> Tensor<1, Float[E/D]>` | `times`、`states`、`evaluations`、`rejected` |
+
+域、状态与导数维度都针对实际回调签名检查。精确零绝对容差是量纲多态的；相对与绝对容差非负且不能同时为零。ODE 状态向量必须非空，所有导数宽度一致。`evaluations` 统计实际宿主回调调用次数；耗尽为显式 `NotReduced` 错误，求积保留显式 `converged` 结果。
+
+## 重点数值覆盖
+
+- **求积**：自适应 Gauss–Kronrod 与误差估计、tanh–sinh、断点拆分、hp 自适应、Smolyak 稀疏网格、4–20 阶外推、Filon–Legendre 计划，以及针对振荡相位（含驻点与耦合 Bessel 振荡）的 1D/2D Levin 配置。
+- **时间积分**：显式 RK、隐式 Rosenbrock 与 Radau、BDF、自适应几何方法、稠密输出、事件、DAE/DDE 适配器、并行外推与 Parareal 时间并行。
+- **线性代数与变换**：稠密/CSR/BSR 存储、LU/Cholesky/QR/SVD、带子空间回收的 Krylov 方法（块 Krylov、GCROT、Lanczos）、Schur 与 Sylvester 内核、FFT、DCT/DST、小波与张量列交叉近似。
+- **优化与推断**：LP/QP/SOCP/SDP、MILP、GLM、时间序列、生存分析、MCMC、控制与状态空间模型。
+- **精确与多精度**：`kernels::mp` 实数球、缓存常数、十进制 I/O、经验证的复圆盘、多项式根簇、带证书的同伦延拓与精确整数算法。
+- **几何与仿真**：2D/3D Delaunay 网格、STL/STEP、BSP CSG、图与网格，以及 `sim` 场景目录（`sim::scenario::run`）。
+
+## 执行后端
+
+`Backend` 将项转换为可调用函数；`Device` 负责放置数据、选择算术精度并按行启动程序。
+
+| 接口 | 实现 |
+| --- | --- |
+| `backend::Backend` | `Interpreter`（始终可用）、共享 SSA tape（`TapeFunction`）、`CraneliftBackend`（CPU 机器码）、`TieredBackend`（先 tape，后台原生编译） |
+| `backend::device::Device` | `cpu`、`cpu-parallel`，以及每个可用 wgpu 适配器的 `gpu:wgpu:N`（`gpu-wgpu` 特性） |
+| `backend::device::DeviceBackend` | 连接两者：上传输入、启动编译好的设备程序、下载输出 |
+
+`backend::current()` 依次使用最内层线程局部 `with_backend` 作用域、进程覆盖、`auto`。默认构建启用 `jit`、`gpu-wgpu` 与 `npy`。`auto` 在 Cranelift 支持的宿主上选择 `tiered`，否则选择 `interpreter`，并对标量调用保持 IEEE binary64 语义。默认分层在 2,000 次求值或批量行后启动原生编译；编译失败则函数留在 CPU tape 上。最小 Rust 构建使用 `--no-default-features`。
+
+```rust
+use rssn::backend::device;
+use rssn::backend::tape::Tape;
+use rssn::backend::device::{DeviceError, KernelIr};
+
+fn evaluate(
+    tape: &Tape,
+    columns: &[&[f64]],
+    params: &[f64],
+) -> Result<Vec<Vec<f64>>, DeviceError> {
+    let dev = device::registry()
+        .get("cpu-parallel")
+        .ok_or_else(|| DeviceError::Unsupported("cpu-parallel is unavailable".into()))?;
+    let ir = KernelIr::from_tape(tape)?;
+    device::map_columns(dev.as_ref(), &ir, columns, params)
+}
+```
+
+### Tape、JIT 与 LIR
+
+- **Tape IR** 将项降为直线型 SSA tape，含常量折叠、DCE 与结构哈希；运行于 `f64`、对偶数（前向/反向自动微分与 Hessian-向量积）与外向舍入区间。`Tape::eval_columns` 一次处理至多 256 行块。
+- **Cranelift JIT** 将 tape 编译为 `fn(inputs, params, out)`，以结构哈希与清单/目标键缓存。`TieredBackend` 先解释、后台编译；`unsafe` 仅限 ABI 与两处调用点。
+- **LIR** 是带控制流的类型化寄存器机，用于原生行循环、`device::native` 与 Aevia 的 `@jit` 函数。
+
+### 设备、精度与启动融合
+
+- `DeviceInfo` 描述设备种类、支持的 `Dtype` 与操作、并行度、缓冲区容量、统一内存与确定性。`emulated_f64` 区分 `F64` 的 double-single 实现；`preferred_dtype` 在可用时选 `F64`，否则 `F32`。
+- **wgpu** 原生支持 `f32`，并通过 double-single 算术（`ds.rs`）支持 `f64`。源码发射器还覆盖 WGSL、GLSL、OpenCL、CUDA 与 Metal。
+- **启动融合**（`plan.rs`）融合逐元素链，减少调度开销与中间缓冲区。
+- **仿真加速**：显式热、输运、波动与 FDTD 求解器，以及 RK4 与 Dormand–Prince 集合，可将状态保留在选定 GPU 上。CPU 内核使用 AVX2/AVX-512、NEON 与运行时分派的 RISC-V V 加速模板、N-body 与粒子更新，并提供确定性回退。
+- **新增设备**：实现 `Device` trait（缓冲区管理、编译/启动、能力报告）并注册；`build_devices()` 独立于适配器发现来描述编译期能力。
+
+<CardGroup cols={2}>
+  <Card title="执行后端指南" icon="book" href="https://github.com/Apich-Organization/rssn/blob/main/docs/BACKENDS.md">
+    设备契约、内核 IR、启动融合与新增设备。
+  </Card>
+  <Card title="数值契约指南" icon="book" href="https://github.com/Apich-Organization/rssn/blob/main/docs/NUMERICS.md">
+    各领域输入策略、回调求解器与验证映射。
+  </Card>
+  <Card title="符号推理" icon="scale-balanced" href="/zh-Hans/projects/rssn/symbolic-reasoning">
+    证明、假设与可验证积分。
+  </Card>
+  <Card title="rssn 概览" icon="globe" href="/zh-Hans/projects/rssn">
+    返回项目概览。
+  </Card>
+</CardGroup>

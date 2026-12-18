@@ -1,0 +1,117 @@
+---
+title: "rssn Architecture: E-Graph Core, Rules & Sessions"
+description: "How rssn represents symbolic terms, schedules rewrites, isolates sessions, and types dimensions across the graph, rules, kernels, and backend modules."
+---
+
+**rssn** is built around one idea: **every symbolic operation is an identity transformation**. Requests such as `diff(f, x)` or `solve(eq, x)` are rewritten by rule sets on a hash-consed DAG with e-graph equivalence classes until an extractor selects the best equal term for the target phase — a closed form or a number.
+
+Non-identity computations (time stepping, discretized fields, particle systems) live in `sim`, alongside plain numeric `kernels` shared by both halves.
+
+## Request Pipeline
+
+```mermaid
+flowchart TB
+    Rust["Rust (api)"] --> Graph
+    FFI["C / C++ / Python / Julia / R (ffi)"] --> Graph
+    Hosts["Hosts, plugins (kernel dynamic ABI)"] --> Graph
+    Graph["graph: hash-consed DAG + e-classes + tiered scheduler + extraction + dim"] --> Rules["rules: guarded domain identities"]
+    Rules --> Kernels["kernels: plain numerics + numeric witnesses"]
+    Graph --> Backend["backend: Interpreter · SSA tape · Cranelift JIT · LIR · wgpu"]
+    Sim["sim: FDM · FEM · FVM · BEM · CFD · MD · SPH · spectral · multigrid"] --> Kernels
+    Graph --> IO["io: text, LaTeX, Typst, plots, NPY, CSV/Parquet/HDF5/netCDF"]
+```
+
+A request enters `Session::compute(term, &config)` with a target phase:
+
+- **`Target::Symbolic`** — extract with `ClosedForm` (no heavy operators remaining). If no closed form exists, the engine returns the smallest term with `reduced = false`.
+- **`Target::Numeric { tolerance }`** — evaluate the best term, falling back to a kernel's numeric witness (an interval ball). Approximate numbers are never mixed into the e-graph as exact.
+
+Rewrites run in tiers (`Reduce` → `Normalize` → `Explore`) on the hash-consed DAG until a fixpoint, a budget limit, or a cooperative cancellation checkpoint is reached.
+
+## Module Map
+
+| Module | Role |
+| --- | --- |
+| `graph` | Domain-free e-graph engine: `store` (hash-consed nodes, union-find classes, literal folding), `op` (open operator registry with `HEAVY` / `OPAQUE_ON_APPLY` / `COMMUTATIVE` flags), `pattern` / `subst`, `rule` (`RuleSet`, `Installer`), `schedule` (tiered fixpoint with budgets and bans), `window` (local tree search), `extract` (`ClosedForm`, `SizeCost`), `facts` (assumptions, sign and integer analysis), `eval` (interval balls), `soundness`, and `dim*` |
+| `rules` | One `RuleSet` per mathematical domain; `rules::standard()` installs all of them |
+| `kernels` | Plain numeric algorithms on `f64`, slices, and `ndarray`: quadrature, ODE/SDE/PDE, special functions, dense/CSR/BSR linear algebra, Krylov methods, eigensolvers, FFT, optimization, convex (LP/QP/SOCP/SDP), MILP, GLM, time series, survival, MCMC, control, mesh generation, CAD, interpolation, and arbitrary precision `kernels::mp` |
+| `api` | `Session`, `Term<'s>` (a `Copy` handle with overloaded operators), `Config`, `Answer`, `ComputeError`, `api::cache`, and `api::value` (`call_value`, `call_key`, `call_ho`, `fork` / `merge`, plugin registration) |
+| `kernel` | Embedding surface: signature/type language, dynamic `Value` ABI, `CallCtx` / `OpError`, plugins and callbacks, deterministic `KernelManifest`, `bincode-next` codec, and `kernel::cdylib` (`plugin-cdylib`) |
+| `dim` | Public dimension and unit layer: `UnitDef`, `UnitRegistry`, CODATA constants, and natural / Planck / atomic / geometrized unit systems, re-exporting `graph::dim` |
+| `io` | Round-trippable text, LaTeX, Typst, pretty-printing, plotting, `.npy` (`npy`), `DataFrame` (CSV/JSON), Parquet, HDF5, and netCDF. Codecs treat file lengths and offsets as untrusted and return `Err` instead of panicking |
+| `backend` | `Backend` trait compiling closed forms to `Interpreter`, SSA tape IR, or Cranelift JIT (`jit`); `backend::device` adds typed kernel IR, CPU devices, wgpu (`f32` and double-single `f64`), WGSL/GLSL/OpenCL/CUDA/Metal emitters, launch fusion, and array programs |
+| `sim` | Time stepping, fields, and particles: FDM/FEM/FVM/BEM, CFD, MD, SPH, spectral, multigrid, integrators, Ising, and dimensional kernels. `sim::scenario::run(name, json)` is the uniform entry point; `sim::schema::catalog()` describes every scenario |
+| `ffi` | Small C ABI over `api`, `kernel::manifest`, and `sim::scenario`; `cbindgen` generates `rssn.h` / `rssn.hpp` |
+
+## Rule Sets
+
+Standard sessions share an installed rule template and an immutable manifest for the current unit-registry revision, while keeping private term graphs, native-object stores, and answer caches. `rules::standard()` installs:
+
+- **Core algebra and analysis**: `arith`, `elementary`, `calculus`, `poly`, `solve`, `ode`, `linalg`, `sparse_symbolic`, `holonomic`, `geometry`, `complex`, `number_theory`, `combinatorics`, `logic`, `special`, `stats`, `transforms`.
+- **Numerical operators**: `rules::numeric::*` sub-modules (`bridge`, `decomp`, `functions`, `ode`, `resample`, `solvers`, `special`, `transform`, `conic`, `milp`, `glm`, `timeseries`, `control`, `survival`, `mcmc`, `mesh`, `mp`), generated dynamic-ABI families (`numerical_vector`, `numerical_stats`, `numerical_special`, `numerical_matrix`), `numerical_callback`, and `sde`.
+- **Applied mathematics and physics**: `variational`, `pde`, `functional`, `physics`, `physics_quantum`, `optimize`, `verify`.
+- **Discrete and abstract algebra**: `discrete` (graphs, groups, homology, coding, crypto), `rewriting` (Knuth–Bendix), `lie`, `lie_structure`, `geometric_algebra`.
+- **Units and utilities**: `units`, `radicals`, `cse`.
+
+Each rule set defines **operators**, guarded **rewrites**, **definitions**, **kernels** (returning `Equal`, `Pinned`, `Approx`, or `Pass`), and operator **attributes** (dimensions, signatures, lowerings, integral tables). Heavy algorithms — Risch–Bronstein / Risch–Norman, Hermite reduction, Meijer G, Gosper, Zassenhaus / Kronecker factorization, Gröbner F4/F5/FGLM/CAD, ODE/PDE solvers, quadratic sieve, Schreier–Sims — are implemented as kernels that write results back as equalities.
+
+## Sessions, Isolation & Concurrency
+
+Each `Session::compute` call clones the rule-configuration template graph, imports the request, runs the engine on the clone, and imports only the answer back. `Session` is single-threaded (`RefCell`); use `Session::fork` / `Session::merge` across threads, or `TermRef` (`Copy + Send + Sync`) in bindings.
+
+- **Caching** (`api::cache`, `CachePolicy`): answers are memoized by request node, template, and result-relevant `Config` fingerprint (wall-clock timeouts are not cached). Opt-in **lemmas** cache closed forms of heavy sub-requests. Registering a plugin or unit clears both tables.
+- **Batching** (`Session::compute_all`): snapshots hits and lemmas at entry, runs misses on worker clones (at most two private jobs per Rayon worker), and imports answers in input order. `execution` honors `RAYON_NUM_THREADS`; `kernels::reuse` pools bounded FFT plans and scratch buffers.
+- **Incremental matching**: classes track `Graph::touched` epochs so depth-`d` rewrites and window passes skip unchanged subgraphs (`RSSN_FULL_SEARCH=1` disables skipping). `Engine` builds a `TierIndex` once per program, lazily indexes operators, and memoizes facts and failed window cells by graph revision.
+- **Parallel tiers and profiling**: `Engine::apply_tier` searches rewrite batches in parallel from 512 candidate nodes and commits serially in deterministic order. Set `RSSN_PROFILE_RULES=1` for per-rule accounting.
+- **Cancellation**: runs terminate at a fixpoint, a budget limit, or a cooperative `rssn::cancellation` checkpoint.
+
+## Dimensions in the Graph
+
+`graph::dim` types every scalar term with exact rational or rational-function exponents (`x^n`, `x^(a+b)`, `x^(1/n)`), unifying unknown symbols and polymorphic plugin signatures. Every standard operator must attach a `DimRule`.
+
+- `DimensionMode::Advisory` (default) records conflicts in `Answer::diagnostics`.
+- `DimensionMode::Strict` raises `ComputeError::Dimension` on a blocking finding.
+- `Config::bypass_dimension_checks` keeps diagnostics and continues; `DimensionMode::Off` skips analysis.
+
+Strict mode checks the caller's expression, not a simplified equivalent: if `x` is a length, `ln(exp(x))` is rejected because `exp` requires a dimensionless argument.
+
+## Diagnostics
+
+When an evaluator declines arguments, the engine leaves the call unreduced. `kernel::diag` surfaces the reason without affecting reduction:
+
+- Evaluators call `diag::fail(kind, arg, ...)` recording `Diag { op, arg, kind, message }` in a thread-local collector only when active.
+- `Session::apply_diag` and `Session::explain` re-run the unreduced call under `diag::capture`.
+- `From<Diag> for OpError` maps findings to `OpError::HostDiagnostic` (`rssn.diag.<kind>`).
+
+## Arbitrary Precision
+
+`graph::number::Number` holds only integers, rationals, or `f64` doubles. Arbitrary precision is a value-level facility in `kernels::mp`:
+
+| Layer | Contents |
+| --- | --- |
+| `kernels::mp::real` | `Real` (`mant * 2^exp`) computed exactly in `BigInt` and rounded once per operation |
+| `kernels::mp::funcs` | Transcendentals returning rigorous `Ball` enclosures, plus cached constants (`pi`, `e`, `ln 2`, `sqrt 2`, golden ratio) |
+| `kernels::mp::decimal` | Exact decimal I/O; renders a `Ball` only when both endpoints round identically |
+
+`rules::numeric::mp` carries values as decimal string literals in the term graph so high-precision values hash-cons and cache. `mp_eval` raises precision via Ziv's strategy up to `MAX_BITS` (~9,800 decimal digits).
+
+## Extending rssn
+
+- **New operator or domain** — add a `RuleSet` via `Config::with` or `Session::with_rules`, including a `DimRule` and a `Signature` (or a `DynamicReason`).
+- **External plugin** — register via `Session::register` or `plugin-cdylib`.
+- **Integral forms, lowerings, backends** — extend `rules::calculus::IntegralTable`, attach a `backend::Lowering`, or implement `backend::Backend`.
+
+<CardGroup cols={2}>
+  <Card title="Symbolic Reasoning" icon="scale-balanced" href="/projects/rssn/symbolic-reasoning">
+    Scoped premises, proof replay, conditional rewrites, and certified integration.
+  </Card>
+  <Card title="Numerics & Backends" icon="microchip" href="/projects/rssn/numerics-and-backends">
+    Numerical contracts, tape/JIT/LIR execution, wgpu devices, and simulation acceleration.
+  </Card>
+  <Card title="Embedding & Building" icon="plug" href="/projects/rssn/embedding-and-building">
+    Kernel manifest, host callbacks, C ABI, four language bindings, and Bazel/Cargo targets.
+  </Card>
+  <Card title="Source Reference" icon="book" href="https://github.com/Apich-Organization/rssn/blob/main/ARCHITECTURE.md">
+    The full implementation reference on GitHub.
+  </Card>
+</CardGroup>

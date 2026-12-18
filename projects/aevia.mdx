@@ -35,7 +35,7 @@ Aevia is structured across two Cargo workspaces plus the sibling `rssn` reposito
 flowchart LR
     Src["Source (.aev)"] --> Lex["aevia-syntax + aevia-resolve"]
     Lex --> Check["aevia-types + aevia-dim (DimUnifier)"]
-    Check --> Cache[".aevi v4 Disk Cache (bincode-next 3.2 + FNV-1a)"]
+    Check --> Cache[".aevi v5 Disk Cache (bincode-next 3.2 + FNV-1a)"]
     Check --> IR["aevia-ir (ANF + Closure Conversion + BooleanFacts)"]
     IR --> Eval["aevia-core (Trampolined IR + Cranelift @jit + wgpu + Rayon)"]
     RSSN["rssn (Kernel Manifest + 41 stdlib kernels)"] --> Check
@@ -88,3 +88,17 @@ fn main(): IO Unit = do
 - **Reasoning & contracts**: Scoped `assuming` blocks, `Prop`, `@predicate`, `@theorem`, and callable `@contract` conditions share a proof context across the AST interpreter and Core IR, with `prove_report` diagnostics for unresolved goals.
 - **Collections & units**: Persistent ordered `Map<k, v>` and `Set<a>` ship in the Prelude alongside contextual inches (`in`), `%`, IEC bit/byte prefixes, exact rational affine temperature conversions, and symbolic π angle conversions.
 - **Offline manuals & editors**: The bilingual book, architecture manual, and specification render Mermaid diagrams offline; `aevia doc` builds standalone HTML indexes for local and cached packages. Editor packages are maintained for VS Code, JetBrains, Zed, Emacs, and Tree-sitter.
+
+## Deep-Dive Guides
+
+<CardGroup cols={3}>
+  <Card title="Language Guide" icon="book" href="/projects/aevia/language">
+    Dimensions as types, units, symbolic and numeric phases, modules, and the 41-module standard library.
+  </Card>
+  <Card title="Compiler & Runtime Architecture" icon="diagram-project" href="/projects/aevia/compiler">
+    Dual workspaces, `.aevi` v5 cache, Core IR, JIT/GPU/parallel execution, RSSN bridge, and scoped proofs.
+  </Card>
+  <Card title="Toolchain & Registry Platform" icon="terminal" href="/projects/aevia/toolchain">
+    CLI, REPL, LSP/DAP, formatter, doc builder, package manager, signed registry, and HTTP API.
+  </Card>
+</CardGroup>

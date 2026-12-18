@@ -1,0 +1,243 @@
+---
+title: "贡献者政策"
+description: "Apich Organization 组织级贡献者政策：许可、DCO、工作流、项目技术标准、评审流程，以及 AI 辅助开发政策。"
+---
+
+本**贡献者政策**适用于 Apich Organization 维护的所有仓库与社区空间——`rssn`、`aevia`、`bincode-next`、`cargo-slide`、`dtact`、`ensia`、`virtue`、本档仓库及其周边服务。各仓库可在自己的 `CONTRIBUTING.md` 中增加项目专属要求；若仓库规则更严格，以更严格者为准。
+
+<Info>
+  参与贡献即表示你同意本政策、[行为准则](/zh-Hans/policies/code-of-conduct)与[安全策略](/zh-Hans/policies/security-policy)。
+</Info>
+
+## 1. 指导原则
+
+1. **正确先于取巧。** 贡献的价值在于正确、经测试且可维护，而不在于看起来多厉害。
+2. **开放、以证据为基础的工程。** 决策发生在公开 issue、pull request 与论坛帖中；关于性能、安全或正确性的论断须附带测量或复现步骤。
+3. **尊重他人及其时间。** 评审者与维护者多为志愿者或小型团队；聚焦、描述清晰的改动会得到更快评审。
+4. **诚实署名。** 所有工作均为原创或清晰署名并妥善许可。我们尊重上游作者与先前的项目。
+5. **不得歧视。** 无论背景、身份、经验水平，也无论是否使用 AI 工具，贡献者都受到欢迎。见 [§9](#9-ai-辅助开发政策)。
+
+## 2. 贡献方式
+
+- **代码** — 缺陷修复、新特性、性能优化、可移植性、新的数值或算法覆盖。
+- **测试与验证** — 回归测试、属性测试、模糊测试目标、Loom 模型、Miri 覆盖、基准。
+- **文档** — 指南、API 文档、迁移说明、翻译（英文与简体中文）、图示与示例。
+- **规范** — 线格式、语言规范章节、架构参考、安全分析。
+- **分类与社区** — 复现报告、在论坛、Zulip 与 Discord 回答问题、评审 pull request。
+- **设计提案** — 针对实质性改动的 RFC 风格提案，发布在[论坛](https://forum.apich.org/)。
+
+## 3. 开始之前
+
+- **小改动**（错别字、孤立缺陷、文档）— 直接开 pull request。
+- **非平凡改动** — 先在 issue 或论坛帖中说明问题、期望行为与考虑过的替代方案，避免与项目方向冲突的无效工作。
+- **大型或架构性改动** — 撰写简短设计提案，涵盖动机、API 影响、兼容性、测试与迁移。维护者会先确认是否继续实现。
+- **安全问题** — 绝不要开公开 issue；遵循[安全策略](/zh-Hans/policies/security-policy)。
+- **AI 辅助工作** — 先阅读 [§9](#9-ai-辅助开发政策)；同样适用质量标准与本人沟通规则。
+- **不需要完整计划即可开始。** 想法、尚不成熟的提案与问题都欢迎发布在[论坛](https://forum.apich.org/)——先与维护者和其他贡献者讨论，再决定设计或完整交付物。
+
+## 4. 许可、DCO 与签署
+
+### 4.1 项目许可
+
+贡献按各仓库的出站许可接受（**入站 = 出站**）：
+
+| 项目 | 许可 |
+| --- | --- |
+| `rssn` | Apache-2.0 |
+| `aevia` | Apache-2.0 |
+| `bincode-next` | MIT OR Apache-2.0 |
+| `dtact` | MIT OR Apache-2.0 |
+| `virtue` | MIT OR Apache-2.0 |
+| `cargo-slide` | AGPL-3.0-or-later |
+| `ensia` | AGPL-3.0 |
+| `docs`（本站） | 文档随仓库许可 |
+
+提交贡献即表示你确认有权按项目条款许可该贡献。不要提交来自不兼容许可、泄露源码或无法署名的代码。
+
+### 4.2 开发者原创证书（DCO）
+
+每个提交都必须带 `Signed-off-by` 尾注，证明 [Developer Certificate of Origin 1.1](https://developercertificate.org/)：
+
+```console
+git commit -s -S -m "feat(rssn): add sparse FGLM reduction path"
+```
+
+- 小写 `-s` 添加 `Signed-off-by: Your Name <you@example.com>`。
+- 大写 `-S` 用配置的 GPG/SSH 密钥签名提交（推荐；组织成员必需）。
+- 用 `git log -1 --show-signature --format=full` 检查。
+
+签署必须由人类贡献者完成。**AI 工具不能签署 DCO，也不能列为提交作者。** 若 AI 工具实质性协助了改动，请按 [§9.3](#93-披露)添加 `Assisted-by:` 尾注。
+
+### 4.3 版权与署名
+
+- 保留现有版权、许可与署名声明。
+- 仓库使用 SPDX 标识符时，新文件应携带项目标识符。
+- 上游衍生工作（如 Ensia 的 Hikari 谱系、bincode-next 的 bincode 谱系）必须保留上游声明，并在 pull request 中说明。
+
+## 5. 开发工作流
+
+1. **Fork** 仓库并从 `main`（或仓库默认分支）创建分支。
+2. **保持改动聚焦。** 每个 pull request 一个逻辑改动；重构与行为变更、缺陷修复与新特性分开。
+3. **编写或更新测试。** 缺陷修复需要修复前失败、修复后通过的回归测试；数值算法需要参考值、残差、守恒律或极限情形。
+4. **运行相关检查**（见 [§6](#6-项目技术标准)）：格式化、lint、测试，以及适用时的基准、Miri、Loom 与文档/规范检查。
+5. **更新文档与规范。** 公共 API 变更需要文档注释与示例；线格式变更必须更新 `docs/spec.md`；语言变更必须更新 Aevia 规范；面向用户的 CLI/模板变更必须保持中英文文档一致。
+6. **规范报告性能工作。** 包含输入规模、构建配置、后端、硬件，以及在同一台机器上测得的前后耗时。
+7. **提交 pull request**，说明：
+   - 问题及改动前后的行为；
+   - 方法与权衡；
+   - 实际运行的命令及其结果；
+   - 相关 issue、论坛帖或设计提案链接；
+   - 按 [§9.3](#93-披露)披露 AI 协助。
+8. **回应评审。** 用新提交处理意见；以证据解释分歧。维护者可能要求调整范围、API、测试或文档。
+
+## 6. 项目技术标准
+
+各仓库记录自己的工具链与检查。下表为速查；仓库的 `CONTRIBUTING.md` 与 CI 配置为准。
+
+| 项目 | 技术栈 / 工具链 | 典型检查 | 备注 |
+| --- | --- | --- | --- |
+| **rssn** | Rust 1.100+、Bazelisk 管理的 Bazel 7.7.1、Python 3.11+、clang-format 23.1.5 | `bazel test //:rust_all_features_test //:contracts_test`、`//:fmt_test //:clippy_test`、`//:docs_test`；GPU：`//:gpu_test` | 保持算子名/键稳定；在 `tools/rssn-api-gen/codec-policy.tsv` 注册量纲策略；用 `bazel run //:refresh_headers` 重新生成头文件；依赖变更后更新 `ATTRIBUTIONS` |
+| **aevia** | Rust 1.100+、Bazel；同级 `rssn` 检出；平台工作区 | `bazel build //:toolchain //:platform_cli`、`bazel test //:rust_all_features_test`、`//:platform_unit_test` | 语言变更必须更新 `spec/en` 与 `spec/zh`；保持书本、架构手册与标准库文档同步；有界 `.aevi` 解码有模糊测试 |
+| **bincode-next** | Rust（MSRV 1.90，edition 2024） | `cargo test --all-features --all-targets`、`cargo clippy --all-features`、Miri、`cargo bench --all-features`、Loom 测试 | 热路径 PR 需基准；线格式变更需更新 `docs/spec.md`；所有 `unsafe` 必须通过 Miri；SIMD 需安全回退与分派 |
+| **cargo-slide** | Rust 1.80+、Typst CLI、编辑器使用 GPUI | `cargo test --all-features --all-targets`、`cargo clippy --all-features`、`cargo doc --workspace --no-deps`、`cargo bench --all-features` | 严格 lint（`missing_docs`、`clippy::pedantic`、`unwrap_used`、`arithmetic_side_effects`）；保持 `README.md`/`README_zh.md` 与 `CONTRIBUTING`/`CONTRIBUTING_zh` 一致；热路径分配有界；所有 `unsafe` 需理由并经 Miri 检查 |
+| **dtact** | Rust、cbindgen 生成 C/C++ 头文件 | `cargo build`、`cargo test`、`cargo bench`（核心变更）、Loom 与模糊测试目标 | 调度器、切换器或竞技场变更需基准；C ABI 变更时更新 `dtact.h`/`dtact.hpp`；记录新架构支持 |
+| **ensia** | C++、LLVM 21–23、CMake 3.20+、Ninja/Make | `bash test/run_obf_tests.sh`、CMake Release 构建、Clang 与 Rust 插件构建 | 遵循 LLVM 编码规范；避免复杂依赖；新特性须说明威胁模型；保持 LLVM 21–23 兼容 |
+| **virtue** | Rust 1.57+ | `test/` 与 `test/derive/` 集成测试 | 零必需依赖；严格语义化版本（次版本不含破坏性变更） |
+| **cargo-jit**（`rust` / `cargo` fork） | Rust（rustc/Cargo 1.100 fork）、Cranelift 0.135、LLVM | `cargo test --locked --manifest-path cargo-jit/Cargo.toml --workspace`、`cargo-jit/scripts/{smoke,projects,native,dag,background,relocations}.py`、`check-boundary.py` | 实验性、主要面向内部；保持 Rust 与 Cargo 补丁最小且可分离；保留上游 MIT OR Apache-2.0 声明；变基不变量见工具链 README |
+| **docs** | Mintlify MDX | `mint broken-links`；`mint dev` 预览 | 保持 `en` 与 `zh-Hans` 同步；中文页内部链接加 `/zh-Hans/` 前缀；MDX 中代码外的 `<`/`>` 需转义；链接权威参考而非重复 |
+
+### 通用代码标准
+
+- 遵循仓库现有风格与格式化；运行仓库格式化器。
+- 公共 API 需要带示例的文档注释。
+- 新的 `unsafe` 代码需要 `SAFETY:` 注释说明不变量，并在项目要求时通过 Miri 或等价验证。
+- 未附理由不得抑制 lint。
+- 正文中不要硬编码易变版本号；引用权威来源。
+
+### 6.1 自动化质量门禁、安全扫描与分类
+
+Apich Organization 在各仓库遵循 **OpenSSF 供应链安全标准**（OpenSSF Best Practices、OpenSSF Scorecard 以及依赖与公告卫生）。除 CI 测试外，以下服务作为 GitHub App 安装并对仓库报告：
+
+| 服务 | 用途 |
+| --- | --- |
+| **Codacy Static Code Analysis** | 静态分析、代码质量与重复度检查 |
+| **CodeFactor** | 对提交与 pull request 自动评分代码质量 |
+| **CodeScene Code Health Review** | 行为代码健康度与可维护性评审 |
+| **GitGuardian Security Checks** | 机密扫描与凭据泄露检测 |
+| **CodeQL** | 面向安全漏洞的语义代码分析 |
+| **Renovate** | 自动化的依赖与工具链更新 pull request |
+
+我们也在**试验性引入 AI review**，作为 pull request 上的额外建议信号。AI review 评论属于自动化：它有助于尽早暴露问题，但**每个最终决定都由人类维护者做出**，贡献者应回应实质性意见，而非自动生成的噪声。
+
+**Sugie** 是我们自己的分类机器人，同样作为 GitHub App 安装。它协助对 issue 与 pull request 进行路由和打标签，并可能发布自动评论。与其他自动化一样，Sugie 的输出不是维护者决定；若机器人消息有误，请在帖中回复，维护者会跟进。
+
+自动化发现——来自 CI、静态分析、安全扫描、AI review 或 Sugie——是评审的输入，而非替代。贡献者应解决实质性发现，或解释其为何不适用。
+
+## 7. 评审流程与期望
+
+- **维护者**力求在合理时间内（通常一周内）确认新的 pull request。团队规模小，感谢耐心。
+- **评审标准**：正确性、测试、API 与兼容性影响、性能证据、文档/规范更新、安全影响以及对本政策的遵守。
+- **要求修改**是常态。推送后续提交；除非被要求，不要用强推覆盖评审上下文。
+- **长期不回应评审的过期 pull request** 可能被关闭，并欢迎准备好后重新打开。
+- **合并**由维护者执行；除非你是维护者并遵循仓库评审规则，不要合并自己的 pull request。
+- **分歧**以技术证据解决；行为问题按[行为准则](/zh-Hans/policies/code-of-conduct)处理。
+
+## 8. 文档与本地化
+
+- 英文为主要文档语言；本站及提供双语文档的项目**同步维护简体中文（`zh-Hans`）**。
+- 中文页内部链接必须加 `/zh-Hans/` 前缀。
+- 优先链接权威文档站点（`docs.rs`、`aevia.apich.org`、项目仓库），而非重复易变的 API 参考。
+- 文档改动与代码一样评审：事实准确、命令可复现、链接正确。
+
+## 9. AI 辅助开发政策
+
+Apich Organization **积极欢迎并探索 AI 辅助软件开发**。我们既不禁止 AI 工具，也不把使用 AI 视为不当行为。同时，贡献的可信度取决于为其负责的人。本节说明我们的期望。
+
+### 9.1 不得歧视
+
+- **我们既不歧视使用 AI 工具的贡献者，也不歧视选择不使用的人。** 使用 AI 协助是个人与职业选择，既不是质量标签，也不是违规。
+- **禁止基于 AI 使用情况对开发者进行骚扰或敌意对待**——包括嘲笑使用 AI 的贡献者，或施压贡献者使用他们不想用的 AI 工具。这同样适用于 issue、pull request、评审、论坛帖、聊天与私下交流。
+- **欢迎在论坛上就 AI 政策展开辩论**，前提是保持尊重并以证据为基础。
+
+### 9.2 必须理解你提交的内容
+
+- **你是作者，也是责任主体。** 你提交的每一行——无论由你编写、由 AI 系统生成，还是共同完成——都必须是你能理解、能解释并愿意维护的代码。
+- **AI 工具不能承担责任。** “是模型写的”不能成为缺陷、安全漏洞、许可问题或性能回退的借口。
+- **验证一切。** 阅读并测试 AI 建议的代码。不要粘贴你无法追溯的代码；不要提交 AI 可能编造的 API、标志或引用。自行复现论断与测量。
+- **了解失效模式。** 生成代码可能微妙地错误、不符合习惯、不安全、带有许可负担，或对当前 API 已过时。请对照仓库实际源码与测试检查。
+- **维护者可能要求你解释改动。** 若你无法解释它为何正确，它就没有准备好进入评审。
+
+### 9.3 披露
+
+- **在 pull request 描述中披露实质性 AI 协助。** 简短诚实的说明即可，例如：“使用 AI 协助起草解析器与初始测试；所有代码由作者审阅、测试并理解。”
+- **实质性 AI 协助的提交推荐使用尾注**：
+
+  ```text
+  Assisted-by: <工具名称与版本，例如 Claude Code / GitHub Copilot>
+  ```
+
+  `Signed-off-by` 尾注仍必须由人类贡献者添加（`git commit -s`）。
+- **何为实质性**：生成或大幅重写的代码、测试、文档正文、设计文本或安全分析。日常编辑器自动补全或拼写检查无需披露，但你仍对结果负责。
+- **披露不是惩罚。** 它帮助评审者校准审查力度，也帮助组织了解什么方法有效。未披露且违反本政策的 AI 生成内容将按行为问题处理。
+
+### 9.4 沟通交流必须由本人进行
+
+- **Issue、pull request、评审回复、RFC、论坛帖与安全报告必须由人类贡献者撰写并亲自进行。** 你可以用 AI 工具起草、翻译或润色，但必须阅读、核实并对发出的每条消息负责。
+- **不要把对话委托给 AI 代理。** 不要让机器人或自主代理代表你发布 issue、回复评审者、在帖中争辩、开 pull request 或发送安全报告。维护者是在与你交流，而不是与你的工具交流。
+- **禁止 AI 生成的互动垃圾。** 批量生成的 issue 或 pull request、AI 写的“路过”评论与机器人式回复不受欢迎，可能未经评审即被关闭或移除。
+- **安全报告与缺陷报告必须经人工验证。** 包含真实复现、环境细节与你实际观察到的影响。不要提交 AI 编造的漏洞报告或幻觉堆栈跟踪。
+- **参与讨论。** 如果你开了 pull request，请准备好自己用你的话、在合理时间内回答问题。
+
+### 9.5 质量标准与禁止用途
+
+无论是否涉及 AI，以下行为都不可接受：
+
+- 提交你不理解或无法维护的代码。
+- 无视仓库测试、linter 或评审意见而开 pull request。
+- 用 AI 伪造测试结果、基准数据、日志、引用或安全发现。
+- 用 AI 绕过评审、无理由生成混淆或不可读代码，或洗白不兼容许可的代码。
+- 对维护者、机器人或评审工具进行提示注入；用 AI 冒充他人；或生成骚扰内容。
+- 在被要求停止后仍反复提交低质量、未经审阅的生成改动。
+
+维护者可关闭违反本节的 pull request 或 issue、要求重写，或按[行为准则](/zh-Hans/policies/code-of-conduct)限制参与。
+
+### 9.6 维护者的 AI 使用
+
+维护者可使用 AI 工具协助分类、评审、文档与代码生成，但须遵守同样规则：**人类维护者理解、核实并对每个决定、评审意见与合并负责。** 我们正在 pull request 上试验性引入 **AI review** 作为建议层，并与分类机器人 **Sugie** 及 [§6.1](#61-自动化质量门禁安全扫描与分类) 列出的静态分析与安全服务一起使用。自动评审意见必须清楚标明来自工具，最终决定由人做出。
+
+### 9.7 政策执行方式
+
+- 首次且善意的失误以澄清评论与修正披露或解释的要求处理。
+- 反复或恶意违规（AI 垃圾、伪造报告、委托沟通、骚扰）按行为准则作为行为问题处理，直至限制进入项目空间。
+
+## 10. 问题报告
+
+| 事项 | 联系方式 |
+| --- | --- |
+| 安全漏洞 | [security@apich.org](mailto:security@apich.org) — 见[安全策略](/zh-Hans/policies/security-policy) |
+| 行为准则违规 | [admin@apich.org](mailto:admin@apich.org) — 见[行为准则](/zh-Hans/policies/code-of-conduct) |
+| 一般咨询、赞助、合作 | [info@apich.org](mailto:info@apich.org) |
+| 研究合作 | [research@apich.org](mailto:research@apich.org) |
+
+## 11. 认可与资助
+
+贡献者会在发布说明、变更日志与项目文档中获得署名。组织及项目的资金支持通过 [Open Collective](https://opencollective.com/apich-organization) 在 Open Source Collective 财政托管下运行，账本公开。
+
+## 12. 政策变更
+
+本政策随组织与项目发展可能更新。实质性变更会在[论坛](https://forum.apich.org/)与文档变更日志中公告。更新后继续贡献即视为接受修订后的政策。
+
+<CardGroup cols={2}>
+  <Card title="安全策略" icon="lock" href="/zh-Hans/policies/security-policy">
+    协调漏洞披露、支持版本、安全港与供应链实践。
+  </Card>
+  <Card title="行为准则" icon="scale-balanced" href="/zh-Hans/policies/code-of-conduct">
+    期望行为、不可接受行为、报告与执行。
+  </Card>
+  <Card title="社区与支持" icon="comments" href="/zh-Hans/guides/community-and-support">
+    官方渠道、联系地址与致谢。
+  </Card>
+  <Card title="安全与发布指南" icon="shield-halved" href="/zh-Hans/guides/security-and-releases">
+    发布标准、MSRV 策略与两用技术审查。
+  </Card>
+</CardGroup>

@@ -121,3 +121,17 @@ RUSTFLAGS="-Z llvm-plugins=/path/to/libEnsia_rust.so -C passes=ensia" \
 cargo build --release
 ```
 </CodeGroup>
+
+## Deep-Dive Guides
+
+<CardGroup cols={3}>
+  <Card title="15-Pass Suite" icon="shield-halved" href="/projects/ensia/passes">
+    Mechanisms of every pass and how they interlock across the cascade.
+  </Card>
+  <Card title="Pipeline, Presets & Config" icon="sliders" href="/projects/ensia/pipeline-and-config">
+    The 12-stage pipeline, `low`–`max` presets, `ensia.toml`, policy overrides, and Clang/Rust integration.
+  </Card>
+  <Card title="Evaluation, CTF & Ethics" icon="chart-line" href="/projects/ensia/evaluation-and-ctf">
+    79-target benchmark results, the crackme challenge, dual-use policy, and lineage.
+  </Card>
+</CardGroup>

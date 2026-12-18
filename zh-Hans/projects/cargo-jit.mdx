@@ -1,0 +1,115 @@
+---
+title: "cargo-jit"
+description: "实验性的 Rust 常驻 JIT 工具链：cargo jit check/build/run/test，常驻 rustc、Cranelift 后端、内存元数据与增量测试筛选。主要作为内部开发工具，同时对外部可用。"
+---
+
+**cargo-jit** 是实验性的 Rust 工具链，通过保持编译器进程常驻、使用 Cranelift JIT 后端编译热代码、在内存中保留元数据并增量筛选受影响的测试，加速编辑—构建—测试循环。它以补丁形式构建在 `rust` 与 `cargo` 的 fork 之上。
+
+<Warning>
+  **实验性且主要面向内部。** `cargo-jit` 主要是 Apich Organization 自身工作区（RSSN、Aevia 及相关仓库）的开发工具。它已公开发布并可供外部使用，但接口、环境变量与打包方式可能随时调整，且不替代稳定版 Cargo 用于发布。
+</Warning>
+
+<CardGroup cols={2}>
+  <Card title="Rust Fork（cargo-jit 工具链）" icon="github" href="https://github.com/Apich-Organization/rust">
+    `rustc_jit_driver`、`rustc_jit_hooks`、`rustc_jit_poly`、`cargo-jit/` crate 与发布工作流。
+  </Card>
+  <Card title="Cargo Fork" icon="github" href="https://github.com/Apich-Organization/cargo">
+    `cargo jit` 命令、build/check 集成与原生 worker 执行。
+  </Card>
+  <Card title="工具链 README" icon="book" href="https://github.com/Apich-Organization/rust/blob/master/cargo-jit/README.md">
+    常驻执行、DAG 调度、检查点与性能追踪的完整技术参考。
+  </Card>
+  <Card title="贡献者政策" icon="scale-balanced" href="/zh-Hans/policies/contributor-policy">
+    同样适用于这两个 fork 的工作流、许可与 AI 辅助贡献规则。
+  </Card>
+</CardGroup>
+
+## 功能概览
+
+`cargo jit` 镜像普通 Cargo 命令，同时改变编译与执行方式：
+
+```bash
+cargo jit check --workspace --all-targets
+cargo jit build -p app --release
+cargo jit run -- arg1
+cargo jit test --lib
+cargo jit test --changed-tests
+```
+
+- **Cargo 掌握构建图** — 单元图、构建脚本、profile、目标目录、指纹与诊断仍由 Cargo 管理；全新目标不需要守护进程。
+- **常驻编译** — 每个工作区的 `jit-daemon` 保持编译 worker 存活，并复用 rustc 内存中的增量存储（依赖图、查询结果与工作产物）。
+- **Cranelift JIT 后端** — 符合条件的代码经两级引擎（`tier0` / `tier1`）通过 Cranelift 后端降级，按 CLIF 形状共享机器码并重放常量与重定位；`--llvm` 可回退到 LLVM 子进程路径。
+- **增量测试筛选** — `--changed-tests` 只重跑受编译器可见变更影响的测试（实验性；不跟踪编译器图之外的运行时输入）。
+- **后台预编译** — `CARGO_JIT_WATCH=1` 在编辑后后台编译各 worker 的最后一个目标，前台请求优先。
+- **热库 DAG 调度** — `CARGO_JIT_DAG=auto|0|1` 决定是否把符合条件的上游库放到隔离的 archive worker 中编译，以与主 crate 重叠执行。
+- **检查点与磁盘缓存** — 有界 archive 检查点、JIT 查询持久化（`clif-incr-*`），以及按目标目录软预算运行的后台磁盘缓存回收。
+- **原生 worker 池** — 在 Linux（GNU）、macOS 与 Windows（MSVC）的 x86-64 与 ARM64 上，符合条件的路径 crate 由带匹配 JIT 驱动的 rustc 进程池编译（`CARGO_JIT_NATIVE_WORKERS=0` 可禁用）。
+
+## 架构
+
+```mermaid
+flowchart LR
+    User["cargo jit check|build|run|test"] --> Client["cargo-jit-client（位于 Cargo fork 内）"]
+    Client -->|"经 UDS / Named Pipe 的分帧协议"| Daemon["jit-daemon（协调器）"]
+    Daemon --> Workers["常驻 rustc worker（至多 CARGO_JIT_WORKERS 个）"]
+    Daemon --> Archive["Archive worker 池（DAG，每 worker 至多 4 个）"]
+    Workers --> Engine["jit-engine（tier0 / tier1、缓存、arena、hotpatch）"]
+    Engine --> RT["jit-rt（thunk、TLS、unwind、witness）"]
+    Workers --> Compiler["rustc_jit_driver + hooks + poly"]
+    Daemon --> Disk["冷 bundle、检查点、clif-incr 缓存"]
+```
+
+| 组件 | 职责 |
+| --- | --- |
+| `cargo-jit-client` | Cargo fork 用来与守护进程通信的客户端库 |
+| `cargo-jit-proto` | 客户端与守护进程共享的私有分帧协议 |
+| `jit-daemon` | 协调器：worker 池、DAG 调度、后台准备、检查点、磁盘缓存与追踪 |
+| `jit-engine` | 代码生成层级（`tier0.rs`、`tier1.rs`）、arena、缓存与热补丁 |
+| `jit-rt` | 运行时支持：thunk、TLS、unwind 与 witness |
+| `jit-sandbox` | 工具链使用的进程沙箱辅助 |
+| `rustc_jit_driver`、`rustc_jit_hooks`、`rustc_jit_poly` | Rust fork 中的编译器侧集成 |
+| `cargo/src/ops/cargo_jit.rs`、`commands/jit.rs` | Cargo 侧命令、输入捕获与原生 worker 执行 |
+
+## 安装与使用
+
+名为 `cargo-jit-v*` 的预编译归档通过 Rust fork 的发布工作流发布。Linux 运行 `./install.sh`，Windows 运行 `.\install.ps1` 将 `cargo-jit` 链接进 `rustup`，随后经 rustup 调用：
+
+```bash
+rustup run cargo-jit cargo jit check
+cargo +cargo-jit jit test --lib
+```
+
+守护进程按工作区管理：
+
+```bash
+cargo jit status
+cargo jit daemon start | stop | restart
+```
+
+## 关键环境变量
+
+| 变量 | 默认 | 作用 |
+| --- | --- | --- |
+| `CARGO_JIT_WORKERS` | `2` | 每工作区最大并发常驻编译进程数（1–16） |
+| `CARGO_JIT_WATCH` | 关闭 | 后台编译各常驻 worker 的最后一个目标 |
+| `CARGO_JIT_IDLE_SECS` | 禁用 | 空闲 worker 在指定秒数后过期 |
+| `CARGO_JIT_POOL_MB` | 禁用 | 常驻 worker 的 RSS 软预算（MiB）；按请求顺序驱逐空闲 worker |
+| `CARGO_JIT_TRACE` | 未设置 | 将结构化性能追踪写入绝对路径 |
+| `CARGO_JIT_DAG` | `auto` | `auto` / `0`（热库留在常驻驱动）/ `1`（隔离 archive worker） |
+| `CARGO_JIT_DAG_WORKERS` | `4` | 每常驻 worker 保留的 archive 编译进程数（至多 16） |
+| `CARGO_JIT_SHM` | `1` | 仅 Linux：将 DAG 工作产物放在私有 `/dev/shm` 目录 |
+| `CARGO_JIT_PERSIST` / `CARGO_JIT_PERSIST_QUERIES` | `1` | 启用 archive / 查询检查点 |
+| `CARGO_JIT_DISK_MB` | `512` | 每目标目录的磁盘缓存软预算（MiB） |
+| `CARGO_JIT_NATIVE_WORKERS` | `1` | 在客户端设为 `0` 可绕过原生 worker 池 |
+
+## 状态与边界
+
+- **实验性接口**：命令标志、协议细节与调优变量可能随版本变化；不要在正式发布流水线中依赖 `cargo-jit`。
+- **仅可信工作区**：常驻路径会执行可信工作区代码与编译器插件。Unix fork 隔离不是安全边界。
+- **文件新鲜度**：通过操作系统元数据跟踪；时间戳粗糙或没有变更时间的文件系统可能漏掉保持大小与修改时间的写入。当工具链、原生库或生成输入在跟踪图之外变化时，请用普通 Cargo 重建。
+- **变基**：对受保护的解析、分析、MIR 与查询 crate 的改动由 `cargo-jit/scripts/check-boundary.py` 检查；变基不变量见工具链 README。
+- **上游许可**：两个 fork 均源自 `rust-lang/rust` 与 `rust-lang/cargo`，采用 MIT OR Apache-2.0；保留上游版权与许可声明。
+
+## 参与贡献
+
+`cargo-jit` 是面向对编译器、构建系统与 JIT 执行感兴趣的贡献者的实验性选项。对 fork 的改动应保持 Rust 与 Cargo 补丁最小且可分离，包含相关验证脚本（`smoke.py`、`projects.py`、`native.py`、`dag.py`、`background.py`、`relocations.py`），并遵循[贡献者政策](/zh-Hans/policies/contributor-policy)与[行为准则](/zh-Hans/policies/code-of-conduct)。

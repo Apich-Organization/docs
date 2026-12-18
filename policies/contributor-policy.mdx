@@ -1,0 +1,243 @@
+---
+title: "Contributor Policy"
+description: "Organization-wide contributor policy for Apich Organization projects: licensing, DCO, workflow, project standards, review, and our AI-assisted development policy."
+---
+
+This **Contributor Policy** applies to every repository and community space maintained by Apich Organization — `rssn`, `aevia`, `bincode-next`, `cargo-slide`, `dtact`, `ensia`, `virtue`, this documentation repository, and the services around them. Individual repositories may add project-specific requirements in their own `CONTRIBUTING.md`; where a repository rule is stricter, the stricter rule applies.
+
+<Info>
+  By contributing, you agree to this policy, the [Code of Conduct](/policies/code-of-conduct), and the [Security Policy](/policies/security-policy).
+</Info>
+
+## 1. Guiding Principles
+
+1. **Correctness before cleverness.** A contribution is judged by whether it is right, tested, and maintainable — not by how impressive it looks.
+2. **Open and evidence-based engineering.** Decisions happen in public issues, pull requests, and forum threads; claims about performance, security, or correctness come with measurements or reproduction steps.
+3. **Respect for people and their time.** Reviewers and maintainers are volunteers or a small team; focused, well-described changes get reviewed faster.
+4. **Honest attribution.** All work is original or clearly attributed and properly licensed. We honor upstream authors and prior projects.
+5. **No discrimination.** Contributors are welcome regardless of background, identity, experience level, or whether they use AI tools. See [§9](#9-ai-assisted-development-policy).
+
+## 2. Ways to Contribute
+
+- **Code** — bug fixes, features, performance work, portability, new numerical or algorithmic coverage.
+- **Tests and verification** — regression tests, property tests, fuzzing targets, Loom models, Miri coverage, benchmarks.
+- **Documentation** — guides, API docs, migration notes, translations (English and Simplified Chinese), diagrams, examples.
+- **Specifications** — wire formats, language specification chapters, architecture references, security analyses.
+- **Triage and community** — reproducing reports, answering questions on the forum, Zulip, and Discord, reviewing pull requests.
+- **Design proposals** — RFC-style proposals for substantial changes, posted on the [forum](https://forum.apich.org/).
+
+## 3. Before You Start
+
+- **Small fixes** (typos, isolated bugs, docs) — open a pull request directly.
+- **Non-trivial changes** — open an issue or forum thread first describing the problem, the proposed behavior, and alternatives considered. This avoids wasted work on changes that conflict with project direction.
+- **Large or architectural changes** — write a short design proposal covering motivation, API impact, compatibility, testing, and migration. Maintainers will indicate whether to proceed before implementation.
+- **Security issues** — never open a public issue; follow the [Security Policy](/policies/security-policy).
+- **AI-assisted work** — read [§9](#9-ai-assisted-development-policy) first; the same quality bar and personal-communication rules apply.
+- **You do not need a finished plan to start.** Ideas, half-formed proposals, and questions are welcome on the [forum](https://forum.apich.org/) — discuss them with maintainers and other contributors early, before committing to a design or a full deliverable.
+
+## 4. Licensing, DCO & Sign-off
+
+### 4.1 Project Licenses
+
+Contributions are accepted under each repository's outbound license (**inbound = outbound**):
+
+| Project | License |
+| --- | --- |
+| `rssn` | Apache-2.0 |
+| `aevia` | Apache-2.0 |
+| `bincode-next` | MIT OR Apache-2.0 |
+| `dtact` | MIT OR Apache-2.0 |
+| `virtue` | MIT OR Apache-2.0 |
+| `cargo-slide` | AGPL-3.0-or-later |
+| `ensia` | AGPL-3.0 |
+| `docs` (this site) | Documentation licensed with the repository |
+
+By submitting a contribution you confirm you have the right to license it under the project's terms. Do not submit code copied from incompatible licenses, leaked sources, or sources you cannot attribute.
+
+### 4.2 Developer Certificate of Origin (DCO)
+
+Every commit must carry a `Signed-off-by` trailer certifying the [Developer Certificate of Origin 1.1](https://developercertificate.org/):
+
+```console
+git commit -s -S -m "feat(rssn): add sparse FGLM reduction path"
+```
+
+- Lowercase `-s` adds `Signed-off-by: Your Name <you@example.com>`.
+- Uppercase `-S` signs the commit with your configured GPG/SSH key (recommended; required for organization members).
+- Inspect with `git log -1 --show-signature --format=full`.
+
+The sign-off must be made by the human contributor. **An AI tool cannot sign the DCO or be listed as the commit author.** If AI tools materially assisted the change, add an `Assisted-by:` trailer as described in [§9.3](#93-disclosure).
+
+### 4.3 Copyright and Attribution
+
+- Keep existing copyright, license, and attribution notices intact.
+- New files should carry the project's SPDX identifier where the repository uses them.
+- Upstream-derived work (for example Ensia's Hikari lineage, bincode-next's bincode lineage) must preserve upstream notices and be documented in the pull request.
+
+## 5. Development Workflow
+
+1. **Fork** the repository and branch from `main` (or the repository's default branch).
+2. **Keep changes focused.** One logical change per pull request. Separate refactors from behavior changes and bug fixes from features.
+3. **Write or update tests.** A bug fix needs a regression test that fails before and passes after. A numerical algorithm needs a reference value, residual, conservation law, or limiting case.
+4. **Run the relevant checks** (see [§6](#6-project-technical-standards)): formatting, lint, tests, and — where applicable — benchmarks, Miri, Loom, and the documentation/spec checks.
+5. **Update documentation and specifications.** Public API changes need doc comments and examples; wire-format changes must update `docs/spec.md`; language changes must update the Aevia specification; user-facing CLI/template changes must keep English and Chinese docs in parity.
+6. **Report performance work properly.** Include input size, build profile, backend, hardware, and before/after timings measured on the same machine.
+7. **Open the pull request** with:
+   - the problem and the behavior before and after;
+   - the approach and any trade-offs;
+   - the exact commands you ran and their results;
+   - links to related issues, forum threads, or design proposals;
+   - disclosure of AI assistance per [§9.3](#93-disclosure).
+8. **Respond to review.** Address comments with new commits; explain disagreements with evidence. Maintainers may ask for changes in scope, API, tests, or documentation.
+
+## 6. Project Technical Standards
+
+Each repository documents its own toolchain and checks. The table below is a quick reference; the repository's `CONTRIBUTING.md` and CI configuration are authoritative.
+
+| Project | Stack / toolchain | Typical checks | Notes |
+| --- | --- | --- | --- |
+| **rssn** | Rust 1.100+, Bazel 7.7.1 via Bazelisk, Python 3.11+, clang-format 23.1.5 | `bazel test //:rust_all_features_test //:contracts_test`, `//:fmt_test //:clippy_test`, `//:docs_test`; GPU: `//:gpu_test` | Keep operator names/keys stable; register dimensional policy in `tools/rssn-api-gen/codec-policy.tsv`; regenerate headers with `bazel run //:refresh_headers`; update `ATTRIBUTIONS` after dependency changes |
+| **aevia** | Rust 1.100+, Bazel; sibling `rssn` checkout; platform workspace | `bazel build //:toolchain //:platform_cli`, `bazel test //:rust_all_features_test`, `//:platform_unit_test` | Language changes must update `spec/en` and `spec/zh`; keep book, architecture manual, and stdlib docs in sync; bounded `.aevi` decoding is fuzzed |
+| **bincode-next** | Rust (MSRV 1.90, edition 2024) | `cargo test --all-features --all-targets`, `cargo clippy --all-features`, Miri, `cargo bench --all-features`, Loom tests | Hot-path PRs require benchmarks; wire-format changes require `docs/spec.md`; all `unsafe` must pass Miri; SIMD needs safe fallback and dispatch |
+| **cargo-slide** | Rust 1.80+, Typst CLI, GPUI for editor | `cargo test --all-features --all-targets`, `cargo clippy --all-features`, `cargo doc --workspace --no-deps`, `cargo bench --all-features` | Strict lints (`missing_docs`, `clippy::pedantic`, `unwrap_used`, `arithmetic_side_effects`); keep `README.md`/`README_zh.md` and `CONTRIBUTING`/`CONTRIBUTING_zh` in parity; hot-path allocations bounded; all `unsafe` justified and Miri-checked |
+| **dtact** | Rust, C/C++ headers via cbindgen | `cargo build`, `cargo test`, `cargo bench` (core changes), Loom and fuzz targets | Scheduler, switcher, or arena changes need benchmarks; update `dtact.h`/`dtact.hpp` when the C ABI changes; document new architecture support |
+| **ensia** | C++, LLVM 21–23, CMake 3.20+, Ninja/Make | `bash test/run_obf_tests.sh`, CMake Release build, Clang and Rust plugin builds | Follow LLVM coding standards; avoid complex dependencies; new features must state their threat model; keep LLVM 21–23 compatibility |
+| **virtue** | Rust 1.57+ | Integration tests in `test/` and `test/derive/` | Zero required dependencies; strict semver (no breaking changes in minor releases) |
+| **cargo-jit** (`rust` / `cargo` forks) | Rust (fork of rustc/Cargo 1.100), Cranelift 0.135, LLVM | `cargo test --locked --manifest-path cargo-jit/Cargo.toml --workspace`, `cargo-jit/scripts/{smoke,projects,native,dag,background,relocations}.py`, `check-boundary.py` | Experimental, mostly internal; keep Rust and Cargo patches minimal and separable; preserve upstream MIT OR Apache-2.0 notices; rebase invariants in the toolchain README |
+| **docs** | Mintlify MDX | `mint broken-links`; `mint dev` for preview | Keep `en` and `zh-Hans` in sync; prefix internal links in Chinese pages with `/zh-Hans/`; escape `<`/`>` outside code in MDX; link canonical references instead of duplicating them |
+
+### General Code Standards
+
+- Follow the existing style and formatting of the repository; run the repository formatter.
+- Public APIs need doc comments with examples.
+- New `unsafe` code requires a `SAFETY:` comment explaining the invariants, and Miri or equivalent validation where the project requires it.
+- Do not suppress lints without a justification comment.
+- Do not hardcode volatile version numbers in prose; reference the canonical source.
+
+### 6.1 Automated Quality Gates, Security Scanning & Triage
+
+Apich Organization follows the **OpenSSF supply-chain security standards** (OpenSSF Best Practices, OpenSSF Scorecard, and dependency/advisory hygiene) across its repositories. In addition to CI tests, the following services are installed as GitHub Apps and report on repositories:
+
+| Service | Purpose |
+| --- | --- |
+| **Codacy Static Code Analysis** | Static analysis, code quality and duplication checks |
+| **CodeFactor** | Automated code-quality grading on commits and pull requests |
+| **CodeScene Code Health Review** | Behavioural code health and maintainability review |
+| **GitGuardian Security Checks** | Secret scanning and credential-leak detection |
+| **CodeQL** | Semantic code analysis for security vulnerabilities |
+| **Renovate** | Automated dependency and toolchain update pull requests |
+
+We are also **experimentally introducing AI review** as an additional advisory signal on pull requests. AI review comments are automation: they help surface issues early, but **a human maintainer makes every final decision**, and contributors are expected to respond to substantive points rather than to automated noise.
+
+**Sugie** is our own triage bot, also installed as a GitHub App. It helps route and label issues and pull requests and may post automated comments. Like other automation, Sugie's output is not a maintainer decision; if a bot message seems wrong, reply in the thread and a maintainer will follow up.
+
+Automated findings — from CI, static analysis, security scanners, AI review, or Sugie — are inputs to review, not substitutes for it. Contributors should resolve substantive findings or explain why they do not apply.
+
+## 7. Review Process & Expectations
+
+- **Maintainers** aim to acknowledge new pull requests within a reasonable time (typically within one week). This is a small team; patience is appreciated.
+- **Review criteria**: correctness, tests, API and compatibility impact, performance evidence, documentation/spec updates, security implications, and adherence to this policy.
+- **Changes requested** are normal. Push follow-up commits; avoid force-pushing over reviewer context unless asked.
+- **Stale pull requests** that do not respond to review for an extended period may be closed, with an invitation to reopen when ready.
+- **Merging** is performed by maintainers; do not merge your own pull request unless you are a maintainer and have followed the repository's review rule.
+- **Disagreements** are resolved on technical evidence. Conduct issues are handled under the [Code of Conduct](/policies/code-of-conduct).
+
+## 8. Documentation & Localization
+
+- English is the primary documentation language; **Simplified Chinese (`zh-Hans`) is maintained in parity** for this site and for projects that ship bilingual docs.
+- Chinese pages must prefix internal links with `/zh-Hans/`.
+- Prefer linking to canonical documentation homes (`docs.rs`, `aevia.apich.org`, project repositories) over duplicating volatile API references.
+- Documentation changes are reviewed like code: factual accuracy, reproducible commands, and correct links.
+
+## 9. AI-Assisted Development Policy
+
+Apich Organization is an organization that **actively explores and welcomes AI-assisted software development**. We neither ban AI tools nor treat their use as misconduct. At the same time, a contribution is only as trustworthy as the person who stands behind it. This section sets out what we expect.
+
+### 9.1 Non-Discrimination
+
+- **We do not discriminate against contributors who use AI tools, nor against those who choose not to.** Using AI assistance is a personal and professional choice, not a mark of quality or a violation.
+- **Harassment or hostility toward developers based on AI use is prohibited** — including mocking contributors for using AI, or pressuring contributors to use AI tools they do not want to use. This applies equally in issues, pull requests, reviews, forum threads, chat, and private communication.
+- **Debate about AI policy is welcome** on the forum, provided it stays respectful and evidence-based.
+
+### 9.2 You Must Understand What You Submit
+
+- **You are the author and the accountable party.** Every line you submit — whether written by you, generated by an AI system, or produced together — must be code you understand, can explain, and are prepared to maintain.
+- **AI tools cannot be accountable.** "The model wrote it" is not a defense for a bug, a security flaw, a license problem, or a performance regression.
+- **Verify everything.** Read and test AI-suggested code. Do not paste code you cannot trace; do not submit APIs, flags, or citations that an AI system may have invented. Reproduce claims and measurements yourself.
+- **Understand the failure modes.** Generated code may be subtly wrong, non-idiomatic, insecure, license-encumbered, or obsolete for the current API. Check against the repository's actual source and tests.
+- **Maintainers may ask you to explain your change.** If you cannot explain why it is correct, it is not ready for review.
+
+### 9.3 Disclosure
+
+- **Disclose material AI assistance in the pull request description.** A short, honest statement is enough, for example: "AI assistance used for drafting the parser and initial tests; all code reviewed, tested, and understood by the author."
+- **Recommended commit trailer** for commits with material AI assistance:
+
+  ```text
+  Assisted-by: <tool name and version, e.g. Claude Code / GitHub Copilot>
+  ```
+
+  The `Signed-off-by` trailer must still be added by the human contributor (`git commit -s`).
+- **What counts as material**: generated or substantially rewritten code, tests, documentation prose, design text, or security analysis. Routine editor autocomplete or spell-check does not require disclosure, though you remain responsible for the result.
+- **Disclosure is not a penalty.** It helps reviewers calibrate scrutiny and helps the organization learn what works. Undisclosed AI-generated content that violates this policy is treated as a conduct issue.
+
+### 9.4 Communication Must Be Conducted by You Personally
+
+- **Issues, pull requests, review replies, RFCs, forum posts, and security reports must be written and conducted by the human contributor.** You may use AI tools to draft, translate, or improve wording, but you must read, verify, and own every message you send.
+- **Do not delegate conversation to an AI agent.** Do not let a bot or autonomous agent post issues, reply to reviewers, argue in threads, open pull requests, or send security reports on your behalf. Maintainers are talking to you, not to your tooling.
+- **No AI-generated engagement spam.** Mass-generated issues or pull requests, AI-written "drive-by" comments, and bot-like responses are not welcome and may be closed or removed without review.
+- **Security reports and bug reports must be human-verified.** Include a real reproduction, environment details, and the impact you observed. Do not submit AI-fabricated vulnerability reports or hallucinated stack traces.
+- **Be present for the discussion.** If you open a pull request, be ready to answer questions about it yourself, in your own words, in a reasonable time.
+
+### 9.5 Quality Bar & Prohibited Uses
+
+The following are not acceptable, regardless of whether AI was involved:
+
+- Submitting code you do not understand or cannot maintain.
+- Opening pull requests that ignore the repository's tests, linters, or review comments.
+- Using AI to fabricate test results, benchmark numbers, logs, citations, or security findings.
+- Using AI to circumvent review, generate obfuscated or unreadable code without justification, or scrape/launder incompatible licensed code.
+- Prompt-injecting maintainers, bots, or review tooling; using AI to impersonate another person; or generating harassing content.
+- Repeatedly submitting low-effort, unreviewed generated changes after being asked to stop.
+
+Maintainers may close pull requests or issues that violate this section, request a rewrite, or restrict participation under the [Code of Conduct](/policies/code-of-conduct).
+
+### 9.6 Maintainers' Use of AI
+
+Maintainers may use AI tools to assist triage, review, documentation, and code generation, subject to the same rules: **a human maintainer understands, verifies, and takes responsibility for every decision, review comment, and merge.** We are experimentally introducing **AI review** on pull requests as an advisory layer, alongside our triage bot **Sugie** and the static-analysis and security services listed in [§6.1](#61-automated-quality-gates-security-scanning--triage). Automated review comments must be clearly attributable to a tool, and final decisions rest with humans.
+
+### 9.7 How This Policy Is Applied
+
+- First-time, good-faith mistakes are handled with a clarifying comment and a request to fix the disclosure or explanation.
+- Repeated or bad-faith violations (AI slop, fabricated reports, delegated communication, harassment) are handled as conduct matters under the Code of Conduct, up to restriction from the project spaces.
+
+## 10. Reporting Problems
+
+| Concern | Contact |
+| --- | --- |
+| Security vulnerability | [security@apich.org](mailto:security@apich.org) — see [Security Policy](/policies/security-policy) |
+| Code of Conduct violation | [admin@apich.org](mailto:admin@apich.org) — see [Code of Conduct](/policies/code-of-conduct) |
+| General questions, sponsorship, collaboration | [info@apich.org](mailto:info@apich.org) |
+| Research collaboration | [research@apich.org](mailto:research@apich.org) |
+
+## 11. Recognition & Funding
+
+Contributors are credited in release notes, changelogs, and project documentation. Financial support for the organization and its projects runs through [Open Collective](https://opencollective.com/apich-organization) under the Open Source Collective fiscal host, with a public ledger.
+
+## 12. Changes to This Policy
+
+This policy may be updated as the organization and its projects evolve. Material changes are announced on the [forum](https://forum.apich.org/) and in the documentation changelog. Continuing to contribute after an update constitutes acceptance of the revised policy.
+
+<CardGroup cols={2}>
+  <Card title="Security Policy" icon="lock" href="/policies/security-policy">
+    Coordinated vulnerability disclosure, supported versions, safe harbor, and supply-chain practices.
+  </Card>
+  <Card title="Code of Conduct" icon="scale-balanced" href="/policies/code-of-conduct">
+    Expected behavior, unacceptable behavior, reporting, and enforcement.
+  </Card>
+  <Card title="Community & Support" icon="comments" href="/guides/community-and-support">
+    Official channels, contact addresses, and acknowledgments.
+  </Card>
+  <Card title="Security & Releases Guide" icon="shield-halved" href="/guides/security-and-releases">
+    Release standards, MSRV policy, and dual-use review.
+  </Card>
+</CardGroup>

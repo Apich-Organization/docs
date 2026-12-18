@@ -6,7 +6,7 @@ description: "Apich Organization 维护项目的架构概览、快速上手指�
 Apich Organization 致力于构建面向**科学计算**与**更具韧性的网络空间**的开源基础设施，涵盖协程运行时、编译器混淆框架、二进制序列化、计算机代数系统、演示文稿引擎、过程宏辅助库以及带物理量纲类型系统的函数式语言。
 
 <Info>
-  **文档站定位说明：** `docs.apich.org` 承担文档门户、架构概览与基础指南的角色。各项目的完整 API 参考、自动生成的 rustdoc 与随版本快速迭代的详细手册，均保留在权威站点（`docs.rs`、`aevia.apich.org`、`apich.org/projects/` 及各项目 GitHub 仓库），以确保文档与源码发布保持同步。
+  **文档站定位说明：** `docs.apich.org` 承担文档门户、架构概览与基础指南的角色。各项目现已同步仓库中的深度内容指南，而自动生成的 rustdoc、随版本迭代的手册与逐符号 API 参考仍保留在权威站点（`docs.rs`、`aevia.apich.org`、`apich.org/projects/` 及各项目 GitHub 仓库）。Mintlify 的 AI 巡检会持续检查同步指南是否过时。
 </Info>
 
 ## 维护中的项目
@@ -33,6 +33,9 @@ Apich Organization 致力于构建面向**科学计算**与**更具韧性的网�
   <Card title="aevia" icon="compass" href="/zh-Hans/projects/aevia">
     在类型系统中内置物理量纲的科学计算函数式语言，底层由 RSSN 提供符号与数值计算引擎。
   </Card>
+  <Card title="cargo-jit" icon="bolt-lightning" href="/zh-Hans/projects/cargo-jit">
+    实验性的 Rust 常驻 JIT 工具链（`cargo jit check/build/run/test`），构建在 `rust` 与 `cargo` fork 之上。主要作为内部开发工具，同时对外部可用。
+  </Card>
 </CardGroup>
 
 ## 技术栈协作关系
@@ -54,12 +57,26 @@ flowchart LR
     几分钟内安装并验证 Rust Crate、`aevia` 工具链、`cargo-slide` CLI 或 `ensia` 编译器插件。
   </Card>
   <Card title="技术栈架构与项目图谱" icon="diagram-project" href="/zh-Hans/guides/architecture">
-    横向对比七个项目的定位、跨项目依赖关系与选型建议。
+    横向对比八个项目的定位、跨项目依赖关系与选型建议。
   </Card>
   <Card title="安全策略与发布标准" icon="lock" href="/zh-Hans/guides/security-and-releases">
     协调漏洞披露（`security@apich.org`）、PGP 公钥、两用技术审查与 MSRV 策略。
   </Card>
   <Card title="社区、治理与致谢" icon="comments" href="/zh-Hans/guides/community-and-support">
     加入官方论坛（`forum.apich.org`）、Zulip 与 Discord，并查看赞助与致谢名单。
+  </Card>
+</CardGroup>
+
+## 组织政策
+
+<CardGroup cols={3}>
+  <Card title="贡献者政策" icon="scale-balanced" href="/zh-Hans/policies/contributor-policy">
+    许可、DCO 签署、工作流、各项目技术标准、评审流程与 AI 辅助开发政策。
+  </Card>
+  <Card title="安全策略" icon="lock" href="/zh-Hans/policies/security-policy">
+    协调漏洞披露、PGP 公钥、安全港、两用技术审查、供应链完整性与成员安全基线。
+  </Card>
+  <Card title="行为准则" icon="handshake" href="/zh-Hans/policies/code-of-conduct">
+    期望行为、不可接受行为、AI 相关行为、报告与执行。
   </Card>
 </CardGroup>

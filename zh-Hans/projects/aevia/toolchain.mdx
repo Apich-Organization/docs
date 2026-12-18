@@ -1,0 +1,102 @@
+---
+title: "Aevia 工具链、包管理与注册表平台"
+description: "aevia CLI、REPL、格式化器、linter、文档构建器、LSP/DAP、包管理器、签名注册表、HTTP API 与编辑器生态。"
+---
+
+Aevia 发行包包含 `aevia`（CLI 与 REPL）、`aevia-lsp`、`aevia-pkg`、示例与语言规范。安装脚本验证归档 SHA-256 校验和；若已认证的 GitHub CLI 支持 `gh release verify-asset`，还会验证发布证明。
+
+## 安装
+
+```console
+curl -fsSL https://aevia.apich.org/install.sh | sh
+```
+
+```powershell
+& ([scriptblock]::Create((irm 'https://aevia.apich.org/install.ps1')))
+```
+
+默认通道为 `stable`（每日构建使用 `--channel nightly`）。Linux 与 macOS 安装到 `~/.aevia`；Windows 安装到 `%LOCALAPPDATA%\aevia`。可用 `AEVIA_HOME`、`--home` 或 `-HomeDirectory` 覆盖。`--no-activate` / `--no-path` 保持现有工具链、`PATH` 与 shell 补全不变。
+
+## CLI 命令
+
+| 命令 | 用途 |
+| --- | --- |
+| `aevia check` / `run` / `test` | 类型与量纲检查、执行或运行 `test` 表达式；均驱动 `aevia-core/src/driver.rs` |
+| `aevia`（REPL） | 交互提示，支持 `:type`、`:rssn-backend`；处理前导注释与空行 |
+| `aevia fmt` | 规范化格式化器（保留主体与 match 分支中的注释） |
+| `aevia doc` | 将源码作为数据解析并构建静态文档，绝不执行 |
+| `aevia lint` | 使用 `@allow` / `@warn` / `@deny` / `@forbid` 属性进行 lint |
+| `aevia docs` | 离线阅读书本、架构手册或规范（`--local --section book --lang zh --open`） |
+| `aevia devices` / `aevia rssn` | 查看 SIMD/`wgpu` 设备与当前内核清单（算子、单位、常数） |
+| `aevia-lsp` / `aevia dap` | 语言服务器与调试适配器（断点、单步） |
+| `aevia-pkg` | 包管理器与注册表客户端（`init`、`add`、`publish`、`verify`、`yank`） |
+| `aevia init <name>` | 生成包项目骨架 |
+
+`check` 与 `run` 校验 `main`。返回 `Err` 会写入 stderr 并以非零状态退出。`aevia test` 求值 `test` 绑定；`aevia bench` 运行基准。
+
+```console
+aevia init model
+cd model
+aevia run
+aevia test
+aevia check examples/sim_io_visualization.aev
+```
+
+## 编辑器与 IDE 支持
+
+维护 **VS Code、JetBrains、Zed、Emacs、Helix、Vim、Kate、Sublime Text 与 Tree-sitter** 的编辑器包。`aevia-analysis` 提供跳转定义、引用、重命名、签名帮助、补全与视口语义 token；LSP 还提供定理与契约悬停及假设修复。DAP 调试器支持断点与单步。
+
+## 包与注册表
+
+包使用 `aevia.toml` 清单与锁文件。从项目子目录添加的本地依赖按相对项目的路径记录。`aevia-pkg` 解析依赖、验证签名并发布到 `aevia.apich.org` 注册表。
+
+### 发布与签名
+
+- 注册表为每次发布或撤回请求签发五分钟有效的声明。发布声明绑定包名、版本与 SHA-256 摘要，由已注册签名密钥授权，nonce 仅可使用一次。
+- 归档持久安装后，PostgreSQL 将版本、依赖元数据与透明条目一并提交。客户端可对存储的归档验证签名与摘要，包括已撤回的版本。
+- **OpenPGP** 支持由已注册主密钥认证的签名子密钥；**SSH 签名**使用 Ed25519 与 `aevia` SSHSIG 命名空间。撤销泄露密钥时，绑定更新与透明条目一同提交。
+- 包归档受压缩大小、解压大小与条目数限制；条目名验证为可移植相对路径。
+- 文档构建将源码作为数据解析，绝不执行包代码；渲染的 Markdown 经净化并限制为同源内容策略。
+
+### 身份、会话与执行
+
+- GitHub 与 ORCID 验证发布者身份。OAuth state 通过提供者专属 cookie 绑定到发起浏览器并在回调时消费。浏览器会话 30 天后过期；会话 cookie 使用 `HttpOnly`、`SameSite=Lax`，HTTPS 下使用 `Secure`。
+- GitHub 账户与组织绑定使用数字提供者 ID；组织授权要求活跃成员身份与同一数字组织 ID 的 App 安装权限。
+- **演练场执行是可选的隔离执行**：专用 worker 在全新的 rootless Podman 容器中运行每个源文件，无网络、无共享宿主挂载，限制输入/输出/时间/并发，约束 CPU、内存、进程与可写存储，并以空能力集启动解释器。
+
+### HTTP API（v1）
+
+| 区域 | 端点 |
+| --- | --- |
+| 读取 | `GET /api/v1/stats`、`/search`、`/crates/{owner}/{name}`、`/index/config.json`、`/index/{owner}/{name}`、`/crates/{owner}/{name}/dependents`、`/download/{owner}/{name}/{version}`、`/download/.../signature`、`/keys`、`/keys/public`、`/log` |
+| 解析 | `POST /api/v1/resolve` |
+| 写入 | `POST /api/v1/publish/challenge`、`/publish`、`/yank/challenge`、`/yank`、`/auth/device`，`GET /api/v1/auth/device/{device_code}` |
+
+challenge、publish、sign-in、device、resolver 与 execution 端点有按客户端及服务级的速率限制（HTTP 429 并带 `Retry-After`）。仅追加的透明日志将每条记录链接到上一条的哈希。
+
+## 从源码构建
+
+需要 Rust 1.100 或更新版本，并在 Aevia 旁放置匹配的 RSSN 检出（稳定 v0.1.x 工具链搭配 RSSN v0.3.x）。默认原生工具链包含 Cranelift、wgpu 与 NumPy I/O。
+
+```console
+bazel build //:toolchain //:platform_cli
+bazel test //:rust_all_features_test
+bazel test //:platform_unit_test
+```
+
+`BAZEL.md` 覆盖与 RSSN 的联合测试、生成源与分发；`platform/README.md` 覆盖签名与发布包、浏览器求值与部署；`platform/docs/DEPLOY.md` 覆盖注册表、PostgreSQL 与可选 worker。
+
+<CardGroup cols={2}>
+  <Card title="包指南" icon="book" href="https://github.com/Apich-Organization/aevia/blob/main/platform/manuals/book/en/10-modules-and-packages.md">
+    模块、包、锁文件与发布。
+  </Card>
+  <Card title="注册表 HTTP API" icon="book" href="https://github.com/Apich-Organization/aevia/blob/main/platform/docs/API.md">
+    端点契约、声明与机器可读文档。
+  </Card>
+  <Card title="部署指南" icon="book" href="https://github.com/Apich-Organization/aevia/blob/main/platform/docs/DEPLOY.md">
+    注册表、PostgreSQL 与 rootless worker 部署。
+  </Card>
+  <Card title="Aevia 概览" icon="globe" href="/zh-Hans/projects/aevia">
+    返回项目概览。
+  </Card>
+</CardGroup>

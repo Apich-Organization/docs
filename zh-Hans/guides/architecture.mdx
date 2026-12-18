@@ -1,6 +1,6 @@
 ---
 title: "技术栈架构与项目图谱"
-description: "了解 Apich Organization 七个维护项目之间的协同关系、权威文档地址与选型建议。"
+description: "了解 Apich Organization 八个维护项目之间的协同关系、权威文档地址与选型建议。"
 ---
 
 Apich Organization 维护着一组相互配合的系统级、科学计算与安全工具。各仓库保持清晰的边界，并通过稳定的 ABI（Cargo Crate、C/C++ 头文件、LLVM 插件或独立工具链）对外提供能力。
@@ -16,6 +16,7 @@ Apich Organization 维护着一组相互配合的系统级、科学计算与安�
 | **cargo-slide** | 工具链 | Rust, Typst | AGPL-3.0-or-later | [docs.rs/cargo-slide](https://docs.rs/cargo-slide) | [apich.org/projects/cargo-slide](https://apich.org/projects/cargo-slide/) |
 | **virtue** | 基础库 | Rust | MIT OR Apache-2.0 | [docs.rs/virtue-next](https://docs.rs/virtue-next) | [apich.org/projects/virtue](https://apich.org/projects/virtue/) |
 | **aevia** | 编程语言 | Aevia, Rust | Apache-2.0 | [aevia.apich.org](https://aevia.apich.org/) | [apich.org/projects/aevia](https://apich.org/projects/aevia/) |
+| **cargo-jit** | 工具链（实验性） | Rust, LLVM IR, Cranelift | MIT OR Apache-2.0 | [cargo-jit README](https://github.com/Apich-Organization/rust/blob/master/cargo-jit/README.md) | [文档页](/zh-Hans/projects/cargo-jit) |
 
 ## 跨项目依赖关系
 
@@ -55,6 +56,10 @@ flowchart TB
 
   <Accordion title="为什么 Apich 同时维护 virtue-next 和 bincode-next？">
     `bincode-next` 的派生宏 crate（`bincode_derive-next`）基于 `virtue` 生成 `Encode`、`Decode`、`BitPacked`、`Fingerprint`、`StaticSize` 与 `ZeroCopy` 实现，从而保持零必需依赖与极低的宏编译开销。维护 `virtue-next` 可确保两者在 Rust 2024 edition 与严格语义化版本控制上保持同步。
+  </Accordion>
+
+  <Accordion title="cargo-jit 是什么，我应该使用它吗？">
+    `cargo-jit` 是构建在 `rust` 与 `cargo` fork 之上的实验性 Rust 常驻 JIT 工具链：`cargo jit check/build/run/test` 保持编译器进程常驻，使用 Cranelift 后端与内存元数据，并增量筛选受影响的测试。它主要是 Apich 工作区的内部开发工具，同时对外部可用，但接口与打包方式可能随时变化。不要在正式发布流水线中依赖它；发布请使用稳定版 Cargo。详见 [cargo-jit 页面](/zh-Hans/projects/cargo-jit)。
   </Accordion>
 
   <Accordion title="apich.org 与 docs.apich.org 的分工是什么？">

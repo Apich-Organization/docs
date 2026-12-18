@@ -6,7 +6,7 @@ description: "Architecture overviews, quickstarts, and canonical documentation l
 Apich Organization maintains open-source infrastructure for **scientific computing** and a **more resilient cyberspace** — spanning runtimes, compilers, binary serialization, computer algebra, presentation tooling, proc-macro helpers, and a dimension-checked programming language.
 
 <Info>
-  **How this documentation hub works:** `docs.apich.org` is the entry portal, architectural overview, and foundational guide hub. Full API references, generated rustdoc, and release-specific manuals live in their canonical homes (`docs.rs`, `aevia.apich.org`, `apich.org/projects/`, and each GitHub repository) so they never drift out of sync.
+  **How this documentation hub works:** `docs.apich.org` is the entry portal, architectural overview, and foundational guide hub. Each project now has in-depth guides synced from its repository documentation, while generated rustdoc, release-specific manuals, and per-symbol API references stay in their canonical homes (`docs.rs`, `aevia.apich.org`, `apich.org/projects/`, and each GitHub repository). Mintlify's AI review keeps the synced guides checked for staleness.
 </Info>
 
 ## Maintained Projects
@@ -33,6 +33,9 @@ Apich Organization maintains open-source infrastructure for **scientific computi
   <Card title="aevia" icon="compass" href="/projects/aevia">
     Functional language for scientific computing with physical dimensions in its type system, backed by RSSN's symbolic and numerical engine.
   </Card>
+  <Card title="cargo-jit" icon="bolt-lightning" href="/projects/cargo-jit">
+    Experimental resident JIT toolchain for Rust (`cargo jit check/build/run/test`) built on `rust` and `cargo` forks. Mostly an internal development tool, available for external use.
+  </Card>
 </CardGroup>
 
 ## How the Stack Fits Together
@@ -54,12 +57,26 @@ flowchart LR
     Install the Rust crates, `aevia` toolchain, `cargo-slide` CLI, or `ensia` compiler plugin in minutes.
   </Card>
   <Card title="Stack Architecture" icon="diagram-project" href="/guides/architecture">
-    Compare all seven projects side by side, explore cross-project dependencies, and choose the right tool.
+    Compare all eight projects side by side, explore cross-project dependencies, and choose the right tool.
   </Card>
   <Card title="Security & Releases" icon="lock" href="/guides/security-and-releases">
     Coordinated vulnerability disclosure (`security@apich.org`), PGP key, dual-use policy, and MSRV standards.
   </Card>
   <Card title="Community & Support" icon="comments" href="/guides/community-and-support">
     Join the official forum (`forum.apich.org`), Zulip, or Discord, or view our fiscal and infrastructure acknowledgments.
+  </Card>
+</CardGroup>
+
+## Organization Policies
+
+<CardGroup cols={3}>
+  <Card title="Contributor Policy" icon="scale-balanced" href="/policies/contributor-policy">
+    Licensing, DCO sign-off, workflow, per-project technical standards, review, and the AI-assisted development policy.
+  </Card>
+  <Card title="Security Policy" icon="lock" href="/policies/security-policy">
+    Coordinated disclosure, PGP key, safe harbor, dual-use review, supply-chain integrity, and the member security baseline.
+  </Card>
+  <Card title="Code of Conduct" icon="handshake" href="/policies/code-of-conduct">
+    Expected behavior, unacceptable behavior, AI-related conduct, reporting, and enforcement.
   </Card>
 </CardGroup>

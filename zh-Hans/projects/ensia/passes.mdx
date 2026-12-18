@@ -1,0 +1,75 @@
+---
+title: "ensia Pass 套件：15 个交织混淆 Pass"
+description: "Ensia 的 15 个 LLVM 混淆 Pass 参考——反 Hook、反调试、字符串/常量加密、MBA、混沌状态机、向量混淆、间接跳转等。"
+---
+
+Ensia（OLLVM-Next）拒绝中心解释器虚拟化器及其单点故障，转而交织 **15 个 Pass**，让彼此的输出相互喂养，迫使符号求解器与动态污点分析陷入状态空间爆炸。
+
+## 核心理念：无单点故障
+
+传统 VM 混淆器把逻辑封装在自定义解释器循环中。分析者一旦恢复字节码分发表或中心处理循环，所有受保护例程同时崩溃。Ensia 改用分布式 Pass 组合，使任何单一产物都无法解锁受保护代码。
+
+## Pass 参考
+
+| Pass ID | CLI 标志 / 环境变量 | 机制 |
+| --- | --- | --- |
+| **ANTIHOOK** | `-enable-antihook` / `ANTIHOOK=1` | 双重防御完整性：入口序言守卫（`0xE9`、`0xEB`、`0xCC`、`0x68`、`0xFF 0x25`、`0x48 0xB8`）、分散的飞行中 CFG 审计、带数据流纠缠（`T_env` / `T_exp`）的嵌入式代码自检、直接系统调用绕过与三层反污点引擎 |
+| **ACDOBF** | `-enable-acdobf` / `ACDOBF=1` | Objective-C 与 Swift 元数据混淆：Fisher–Yates 方法列表洗牌、随机化选择器哈希、注入哑选择器 |
+| **FCO** | `-enable-fco` / `FCO=1` | 函数调用混淆：用运行时 `dlopen`/`dlsym`（POSIX）或 `GetProcAddress`（Windows）替换直接调用，消除二进制头中的外部符号导入 |
+| **ADB** | `-enable-adb` / `ADB=1` | 零依赖调试器检测：原始系统调用读取 `/proc/self/status` 的 `TracerPid`、`prctl(PR_SET_DUMPABLE, 0)`、硬件调试寄存器（`DR0–DR7`）、分散的 `EFLAGS.TF` 与 `RDTSC` 抖动探针，检测到即终止（`SYS_exit_group(137)` 或内联陷阱） |
+| **STRCRY** | `-enable-strcry` / `STRCRY=1` | 双层 Vernam OTP + Rijndael `GF(2^8)` 密码，带无序动态内联解密桩，并在函数返回/恢复时做反转储内存零化 |
+| **CONSTENC** | `-enable-constenc` / `CONSTENC=1` | 两阶段常量加密：方案 A 双变量 MBA k-share，方案 B 4 轮 Feistel 非线性混合，方案 C 动态反调试令牌（`%adb.tok`）纠缠与 `DominatorTree` 验证 |
+| **SUBOBF** | `-enable-subobf` / `SUBOBF=1` | 指令替换：用代数与旋转恒等式树替换基本算术与位运算 |
+| **MBAOBF** | `-enable-mbaobf` / `MBAOBF=1` | 混合布尔算术：在 `Z/(2^n)Z` 上做多变量非线性布尔算术，内置 42 个恒等式、点对点（BPP）数据流追踪、上下文相关的非零多项式噪声与有状态上下文屏障 |
+| **SPLITOBF** | `-enable-splitobf` / `SPLITOBF=1` | 基本块拆分：沿指令链切片，并强制不透明谓词链（`((seed * (seed + 1)) & 1) == 0`）与虚假循环防止 `simplifycfg` 折叠；注入内联汇编栈指针混淆 |
+| **BCFOBF** | `-enable-bcfobf` / `BCFOBF=1` | 虚假控制流：不可打补丁的硬件不透明谓词（CPUID SSE 位、RDTSC 奇偶、`CNTPCT_EL0`、多态屏障）、死代码循环与熵链 |
+| **CSMOBF** | `-enable-csmobf` / `CSMOBF=1` | 混沌状态机：用完整 **Q32 定点**的二次 logistic 映射（`2^32` 状态空间）把 CFG 变为混沌动力系统，带多步元胞自动机吸引盆（`diffuseState`）、模逆解码（`modInverse32`）、动态数据流反馈与可选两级嵌套分派 |
+| **CFFOBF** | `-enable-cffobf` / `CFFOBF=1` | 无分支代数状态转移的控制流平坦化回退（`mask = 0 - zext(cond)`、`diff = true ^ false`、`next = false ^ (mask & diff)`），避免易失单点故障 |
+| **VOBF** | `-enable-vobf` / `VOBF=1` | 向量混淆：把标量算术与比较提升到 128/256/512 位 SIMD 向量空间，带伪随机通道噪声、`shufflevector` 双射置换与向量污点扩散 |
+| **INDIBRAN** | `-enable-indibran` / `INDIBRAN=1` | 间接跳转：用 Knuth 乘法黄金比例哈希加密基本块跳转目标，运行时牛顿–拉夫逊模逆解码与加密跳转表数组 |
+| **FUNCWRA** | `-enable-funcwra` / `FUNCWRA=1` | 函数包装：用多态代理跳板（`IdentityNoise`、`ArgShuffle`、`RetMask`）包装入口，XOR 混淆函数指针并强制 `noinline optnone` |
+
+## Pass 如何互锁
+
+- **先加密再变换**：`STRCRY` 与 `CONSTENC` 第一阶段在 CFG 重写前加密程序员字面量；第二阶段加密 `BCF` / `CSM` / `CFF` 生成的状态常量与跳转键。
+- **跨块 MBA**：`SUBOBF` 与 `MBAOBF` 展开表达式，随后 `SPLITOBF` 切片使单个 MBA 表达式跨多个基本块，`BCF` 再把拆分块克隆成循环。
+- **控制流替换**：`CSMOBF` 用 logistic 映射分派替换 CFG 拓扑；被跳过的函数回退到无分支 `CFFOBF`。
+- **剩余逻辑向量化**：`VOBF` 把剩余标量逻辑与分派状态提升到带通道噪声与洗牌置换的 SIMD 通道。
+- **目标加密**：`INDIBRAN` 用 Knuth 黄金比例哈希跳转目标并在运行时经模逆解码；`FUNCWRA` 的代理跳板同时承载 FCO 解析出的调用。
+- **反分析耦合**：`ANTIHOOK`、`ADB` 与 `%adb.tok` 常量方案在早期插入，使后续 Pass 能把它们的探针与被变换代码纠缠。
+- **元数据擦除**：`FeatureElimination` 剥离 DWARF、把编译单元路径匿名化为 `"a"`、丢弃 `llvm.ident`、清除 COMDAT、内部化 ODR 链接并混淆私有符号（`_f<hex>`、`_v<hex>`、`_a<hex>`）；`LTO Evasion` 打上 `optnone` 与 `noinline`。
+
+## 支持层级
+
+| 层级 | 操作系统 | 架构 | 状态 |
+| --- | --- | --- | --- |
+| **Tier 0** | Linux、Windows（MSVC、`clang-cl`、MinGW） | `x86_64`、`AArch64` | 完整支持且为发布阻断项 |
+| **Tier 1** | macOS、FreeBSD | `x86_64`、`AArch64` | 完整支持，非发布阻断项 |
+| **Tier 2** | OpenBSD、iOS、Android 等 | `RISC-V`、`i386` 等 | 部分支持，仅响应 issue |
+
+## 源码地图
+
+| 路径 | 职责 |
+| --- | --- |
+| `obfuscation/Obfuscation.cpp` & `ObfConfig.cpp` | 12 阶段级联管线、`ensia.toml` 解析器、预设、正则策略引擎 |
+| `obfuscation/ChaosStateMachine.cpp` & `Flattening.cpp` | Q32 logistic 映射 CSM 与无分支 CFF 回退 |
+| `obfuscation/MBAObfuscation.cpp` & `Substitution.cpp` | 42 个多变量 MBA 恒等式与代数替换 |
+| `obfuscation/AntiHooking.cpp` & `AntiDebugging.cpp` | 序言守卫、原始系统调用、`DR0–7`、数据流纠缠 |
+| `obfuscation/StringEncryption.cpp` & `ConstantEncryption.cpp` | Vernam OTP + Rijndael 桩与退出零化；两阶段 MBA/Feistel 常量 |
+| `obfuscation/VectorObfuscation.cpp` & `IndirectBranch.cpp` | 128/256/512 位 SIMD 提升与 Knuth 哈希跳转表 |
+| `obfuscation/RustCompat.cpp` & `compat/llvm22..23/` | Rust 前端插件兼容与 LLVM 21–23+ 兼容层 |
+
+<CardGroup cols={2}>
+  <Card title="管线、预设与配置" icon="sliders" href="/zh-Hans/projects/ensia/pipeline-and-config">
+    12 阶段级联、预设、`ensia.toml`、策略覆盖与 Clang/Rust 集成。
+  </Card>
+  <Card title="评测、CTF 与伦理" icon="chart-line" href="/zh-Hans/projects/ensia/evaluation-and-ctf">
+    基准结果、crackme 挑战与两用政策。
+  </Card>
+  <Card title="GitHub README" icon="book" href="https://github.com/Apich-Organization/ensia">
+    上游 Pass 文档与示例。
+  </Card>
+  <Card title="ensia 概览" icon="globe" href="/zh-Hans/projects/ensia">
+    返回项目概览。
+  </Card>
+</CardGroup>

@@ -1,0 +1,101 @@
+---
+title: "dtact Scheduler: ContextPool, P2P Mesh & Spawn Knobs"
+description: "How dtact schedules stackful fibers: lock-free ContextPool arena, decentralized P2P mesh deflection, topology modes, seven spawn-time knobs, stack safety, and workload fit."
+---
+
+`dtact` is a non-preemptive, stackful coroutine (fiber) runtime built for hardware-level control, heterogeneous orchestration, and zero-copy C/C++ interoperability. Its scheduler — **DTA** — replaces a global work-stealing queue with a decentralized, peer-to-peer mesh over a pre-allocated lock-free context arena.
+
+## Core Architecture
+
+```mermaid
+flowchart TB
+    Spawn["spawn / #[task] (7 spawn-time knobs)"] --> Pool["ContextPool (pre-allocated lock-free arena)"]
+    Pool -->|"zero-copy future on fiber stack"| WorkerA["Worker A (bounded lock-free mailbox)"]
+    WorkerA -->|"mailbox full -> deflect"| Mesh["P2P Mesh Topology (SameCore / SameCCX / SameNUMA / Any)"]
+    Mesh --> WorkerB["Worker B (neighbouring cache domain)"]
+    WorkerA --> Switcher["Assembly context switcher (x86_64 · AArch64 · RISC-V 64 · LoongArch64)"]
+    Switcher --> Util["dtact-util (native io_uring/IOCP/kqueue · tokio · sync)"]
+```
+
+- **Lock-free `ContextPool` arena**: fiber execution contexts live in a pre-allocated, lock-free memory pool sized by `capacity` slots, each with `stack` bytes of stack. This avoids heap allocation during high-frequency spawning.
+- **Zero-copy future placement**: for Rust callers, `dtact` attempts to place `Future` payloads directly on the fiber's pre-allocated stack, minimizing heap allocations for small-to-medium futures.
+- **P2P mesh deflection**: workers pull only from their own bounded lock-free mailbox. When a mailbox is full (a hot core), overflow work is deflected to neighbouring workers within the configured cache or NUMA domain instead of contending on a global queue.
+- **Stackful execution**: yielding performs a full CPU register context switch, heavier than polling a stackless state machine, but suspended fibers keep their C stack — which is what makes cross-language FFI and blocking-style code natural.
+- **Self-organizing traffic scheduling with limited information**: the scheduler remains agnostic of I/O state, and module boundaries stay strictly decoupled.
+
+## Spawn-Time Knobs
+
+Every fiber spawned via `#[task(...)]`, `ClosureSpawnOptions`, or `dtact_spawn_options_t` applies seven runtime knobs — they are applied to the running fiber, not merely recorded:
+
+| Knob | Effect |
+| --- | --- |
+| `priority` | `Low` / `High` bias the work-deflection threshold (leave the core sooner / later). `Critical` is never deflected, is inserted at the front of its worker's queue, and a `Critical` chunk that finds no room is parked rather than handed to a third worker. `Normal` reproduces unprioritized behaviour exactly |
+| `kind` | Seeds the fiber's adaptive spin budget in `wait_pinned` (`Compute` spins longest, `IO` shortest) |
+| `affinity` | Selects the deflection neighbourhood: `SameCore` pins, `SameCCX` / `SameNUMA` confine deflection, `Any` may go anywhere |
+| `topology_mode` | Per-fiber override of runtime topology: `P2PMesh` confines deflection to its CCX, `Global` lets it reach any worker even on a `P2PMesh` runtime, `Pinned` never migrates. Unset inherits the runtime default |
+| `stack` | Stack actually granted to the fiber. It starts at the top of the zero-copy buffer and grows down through the slot's reserved stack region; requests are clamped to what one slot can hold (`STACK_CLAMPED_SPAWNS` counts clamps) |
+| `safety` | Per-fiber stack-overflow policy: `Safety0` none, `Safety1` canary checked at termination, `Safety2` canary checked at every suspension (`STACK_CANARY_TRIPS` counts trips) |
+| `name` | Attached to the fiber for abort / overflow / panic diagnostics; readable back via `dtact::fiber_info(handle)` |
+
+The closure path (`spawn_with_stack`, `spawn_closure`, `#[export_fiber]`) takes the same set through `ClosureSpawnOptions`, and every option is reachable from C via `dtact_spawn_options_t` (`priority`, `affinity`, `kind`, `switcher`, `stack_size`, `safety`).
+
+## Runtime-Wide Configuration
+
+`#[dtact_init(workers = 4, stack = "256K", capacity = "1024")]` and `dtact_config_t` size the context arena and worker pool:
+
+| Field | Meaning |
+| --- | --- |
+| `workers` | Worker threads in the runtime |
+| `capacity` | Number of fiber slots in the `ContextPool` |
+| `stack` | Stack bytes per slot |
+| `safety` | Default stack-overflow policy |
+| `topology` | `P2PMesh`, `Global`, or `Pinned` |
+| `numa` | NUMA awareness for placement and deflection |
+
+## Performance Characteristics & Workload Fit
+
+- **Task spawning and deflection**: the lock-free arena and mesh deflection make `dtact` highly efficient at spawning large numbers of tasks and absorbing localized contention (hot cores).
+- **Yield overhead**: raw yield is heavier than a stackless runtime such as Tokio. `dtact` suits workloads where the yield cost is amortized by work done, or where C-FFI and stackful execution are primary requirements.
+- **Best-fit workloads**: Bag-of-Tasks (BoT) at moderate-to-high load, parallel batch computation, mixed Rust/C++ orchestration, and DTA as a parallelization accelerator.
+- **Known limit**: the competitive-ratio analysis for workloads shaped like an arbitrary DAG of dependencies is not yet complete; for massive numbers of short-lived I/O connections, `dtact-util`'s `tokio` backend amortizes connection churn better.
+
+## Minimal Example
+
+```rust
+use dtact::{dtact_await, dtact_init, spawn, task, yield_now};
+
+#[task(priority = "Normal", kind = "Compute", stack = "256K")]
+async fn worker(id: u32) {
+    for i in 0..3 {
+        println!("[Fiber {id}] step {i}");
+        yield_now().await;
+    }
+}
+
+#[dtact_init(workers = 4, stack = "256K", capacity = "1024")]
+fn main() {
+    let handles: Vec<_> = (0..5).map(|i| spawn(worker(i))).collect();
+    for h in handles {
+        dtact_await(h);
+    }
+}
+```
+
+## Verification
+
+The repository ships Criterion benchmark suites (spawn/join, hot-core deflection, and more), libFuzzer targets, Loom concurrency models, and proptest suites. OpenSSF Best Practices and Scorecard badges track the project alongside fuzzing and Miri.
+
+<CardGroup cols={2}>
+  <Card title="dtact-util Async I/O" icon="bolt" href="/projects/dtact/dtact-util">
+    Native, Tokio, and sync backends; io/fs/process/signal/stream/timer modules.
+  </Card>
+  <Card title="FFI, Macros & Architectures" icon="plug" href="/projects/dtact/ffi-and-architectures">
+    C/C++ headers, proc macros, and assembly context switchers.
+  </Card>
+  <Card title="API Reference" icon="book" href="https://docs.rs/dtact">
+    Generated rustdoc for `dtact`, `dtact-macros`, and `dtact-util`.
+  </Card>
+  <Card title="dtact Overview" icon="globe" href="/projects/dtact">
+    Back to the project overview.
+  </Card>
+</CardGroup>

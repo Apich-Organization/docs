@@ -1,0 +1,118 @@
+---
+title: "rssn 符号推理与可验证积分"
+description: "rssn 中的作用域前提、证明重放、多项式平方和事实、条件重写、积分判定与测度交换证书。"
+---
+
+`rssn` 不只是重写表达式——它还记录重写**为什么**成立。**条件 e-graph（`CERG`）** 与 **可信证明内核（`TPK`）** 已融合进普通的 `Session::compute`，因此假设、多项式符号与定理实例可以解锁重写，并留下可重放的证明轨迹。
+
+## 作用域前提与演绎上下文
+
+`deduction::Context` 保存精确实数前提、标量域声明与解析性声明。`Config::assume` 以显式来源向该上下文贡献声明。独立检查器重建有界命题覆盖、检查解析蕴涵并重放算术与域证书。`Session` 将上下文安装到其私有请求图中，并纳入答案缓存键。
+
+```rust
+use std::sync::Arc;
+use rssn::api::*;
+use rssn::deduction::{Context, Predicate};
+
+let ctx = Context::default()
+    .with_real("x")
+    .with_real("y")
+    .assuming_predicate(Predicate::Custom {
+        name: Arc::from("C2Binary"),
+        args: vec![Arc::from("K")],
+    });
+let s = Session::new();
+let cfg = Config::new().with_deduction(ctx);
+
+// 施瓦茨对称性会自动消去混合偏导之差。
+let expr = s.parse("diff(diff(K(x, y), y), x) - diff(diff(K(x, y), x), y)").unwrap();
+assert_eq!(s.compute(expr, &cfg).unwrap().term.to_string().trim(), "0");
+```
+
+- `Session::compute_with_support` 将所选结果追溯到具体来源：每条推导使用的前提以及原始语法所需的有限实数输入。轨迹不完整时携带完整请求作用域。
+- 作用域敏感定义会在图给遮蔽绑定器分配新标识之前暴露。
+- 微分与泰勒展开等算子声明它们变化的坐标；请求保留域声明，并将逐点前提投影到独立坐标上。
+
+## 默认计算中的融合（CERG + TPK）
+
+```mermaid
+flowchart LR
+    Graph["Graph（e-graph + Prop 共图）"] -->|"derive_facts + SOS + Gram"| Facts["按修订缓存的事实"]
+    Facts -->|"propagate_props"| CoGraph["Prop True/False 共图"]
+    Ctx["deduction::Context + DecisionCache"] -->|"decide_predicate"| CoGraph
+    CoGraph -->|"try_case_merge"| Cond["条件内核（exact_ite / guarded）"]
+    CoGraph -->|"解锁带守卫重写"| Rules["条件规则（abs、sqrt、atan、ln）"]
+    Ctx -->|"交换内核"| Interchange["DifferentiateIntegral · Schwarz · LimitIntegral"]
+    Interchange --> TPK["证明轨迹 DAG（propose_judgment）"]
+    Rules -->|"PolySignChecker（SOS/CAD）"| TPK
+```
+
+- **多项式 SOS 事实推断**（`graph/deduction.rs`、`graph/facts.rs`）：`Graph::derive_facts` 对叶子已知为实数的多项式 e-node 运行有界对角与稀疏 Gram 平方和搜索，按图修订缓存 `POSITIVE` / `NONNEGATIVE` / `NEGATIVE` / `NONPOSITIVE` 事实，使条件重写（`abs`、`sqrt`、`atan`、`ln`）自动触发。
+- **共图与分支合并**：`propagate_props` 增量地把 `deduction::Context` 桥接到 `Prop` 共图；`Conditional` 调用 `try_case_merge`，当守卫可判定或两臂共享 e-class 时折叠 `exact_ite` / `guarded`。
+- **默认交换内核**（`rules/calculus/interchange.rs`）：`DifferentiateIntegral`（定区间与 `ImproperLeibnizCertificate`）、`SchwarzSymmetry`（字典序混合偏导规范化）与 `LimitIntegralInterchange`（MCT/DCT）在 `Tier::Reduce` 运行。`SchwarzSymmetry` 与 `LimitIntegralInterchange` 实现 `CertifiedKernel`，通过 `Installer::certified_kernel`（`CertifiedKernelBridge`）安装，自动验证 `Judgment` 并记录带证书的证明轨迹边。
+- **统一的 Risch–Trager–Bronstein 塔**：`rules/calculus/risch/` 与 `trager/` 共享 `TowerCache`、小矩阵 `rref_small` / 模 Dixon 提升、`SpecialResidualRegistry` 与 `Session::diagnose_integral`。
+
+## 可验证的积分判定
+
+普通符号入口使用快速路径，可能因兼容性启发式丢弃候选。要获得可验证判定，请使用 `Session::analyze_integral` 或 `Session::analyze_elementary_integral`，将积分项与变量作为独立项传入：
+
+| 判定 | 含义 |
+| --- | --- |
+| `Solved` | 求解器在报告片段内验证了原函数的导数 |
+| `Partial` | 验证了原函数部分并保留精确余项 |
+| `ProvenObstruction` | 证书在报告作用域内排除了初等原函数；可用 `Session::check_integration_obstruction` 重放 |
+| `Unknown` | 算法或配置的工作上限使问题仍未定 |
+
+被接纳的层共享算术、微分、分支检查与精确基变换：本原层、指数层、正切层与代数层，经验证的有限代数常数嵌入，以及若干类 Trager 除子与留数约化。已注册的特殊函数规则可为受支持的余项构造可验证原函数。一般奇异相对曲线、带多个无约束特殊位置的相对模型，以及缺少经验证完整界的微分方程可能仍未定。
+
+```python
+import rssn
+
+s = rssn.Session()
+request = s.parse("integral(x*exp(atan(x))/(1+x^2)^(3/2), x)")
+print(s.compute(request).text)  # (x - 1)*exp(atan(x)) / (2*sqrt(1 + x^2))
+```
+
+实现还覆盖 Airy、Bessel 与多对数函数的选定乘积、有理被积函数中的分圆因子、二次微分域上的精确 Abel 约化（`Session::reduce_abelian`），以及有理移位比上的创意望远镜求和（Zeilberger）。
+
+## 交换、收敛与测度证书
+
+`Session::explain_integral_interchange`、`Session::explain_series_interchange` 与 `Session::check_interchange` 暴露与默认计算内核相同的匹配器与定理检查器。
+
+- **积分号下求导**要求包含该点的开参数邻域；点前提可建立成员关系。证明在邻域上分别检查被积函数。
+- **级数交换**使用连续性、一致几何优函数与经认证的端点包含。交错级数检查绝对比值，并在出现负幂时要求比值非零。
+- **Fubini 与 Tonelli** 检查区间测度的有限乘积。`lebesgue_integral` 与 `counting_integral` 保持扩展实数语义，区分连续变量与整数轴。Tonelli 检查联合 Borel 可测性与非负性；带符号 Fubini 使用有限乘积有界性、已声明的绝对可积前提或重放的绝对收敛比较。
+- **收敛性**覆盖有限核心、实数或整数尾部以及受支持的奇异有限端点。一维带符号收敛对受支持的振荡被积函数使用 Dirichlet 与 Abel 证书。普通收敛、条件收敛、绝对发散与普通发散各有独立结论。
+
+复合定理诊断会报告失败的域或正则性前提，而不是仅返回 `false`。
+
+## 作用域匹配、分支与具体断言
+
+`ScopedPattern::match_term` 检查捕获可使用的绑定位置。每个符号 `exact_ite` 臂在带有相应前提的隔离图中导入其语法；提取时在守卫下保留该臂。
+
+- `ite` 以 binary64 算术求值数值选择器。
+- `exact_ite` 在精确实数模型中求值命题。
+- `guarded` 在命题未知时使用原始表达式。
+
+数值求值只访问被选中的臂。当精确求值在给定绑定下确立守卫时，`guarded` 精化选择候选；否则调度器与求值器使用原始项。条件检查将有限 binary64 绑定作为精确有理数求值。
+
+## 精确求解、极限与预算
+
+- **Gröbner 与稀疏线性代数**：`f4_basis_with_stats_in` 与 `f5_basis_with_stats_in` 返回 `(Option<Vec<GPoly>>, stats)`；被停止的运行保留计数器。稀疏符号行列式使用模方法、Dixon 提升与 Wiedemann。
+- **展开与分配上限**：级数展开、CAD 投影与 Gröbner 计算接受显式预算；耗尽时返回未定或部分结果，绝不返回错误证明。
+- **阅读符号结果**：`Answer` 报告提取项、`reduced`、数值（若请求）、推断量纲、诊断与证明支持。`Session::explain` 在诊断收集器下重跑被拒绝的调用。
+
+<CardGroup cols={2}>
+  <Card title="架构" icon="diagram-project" href="/zh-Hans/projects/rssn/architecture">
+    e-graph 引擎、规则集、会话与模块地图。
+  </Card>
+  <Card title="数值与后端" icon="microchip" href="/zh-Hans/projects/rssn/numerics-and-backends">
+    数值契约、执行后端与设备加速。
+  </Card>
+  <Card title="符号推理指南" icon="book" href="https://github.com/Apich-Organization/rssn/blob/main/docs/SYMBOLIC_REASONING.md">
+    证明、交换、稀疏矩阵与特殊函数的可运行示例。
+  </Card>
+  <Card title="rssn 概览" icon="globe" href="/zh-Hans/projects/rssn">
+    返回项目概览。
+  </Card>
+</CardGroup>

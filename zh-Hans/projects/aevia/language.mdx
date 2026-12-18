@@ -1,0 +1,127 @@
+---
+title: "Aevia 语言指南：量纲即类型"
+description: "Aevia 的类型系统、量纲代数、单位、符号与数值两阶段、模块与标准库。"
+---
+
+**Aevia** 是纯函数式科学计算语言，**量纲是类型系统的一部分**。量不是带运行时标签的数值，而是类型中记录其物理量纲的值。编译器在运行前拒绝 `3 m + 2 s`、`sin(3 kg)` 与 `exp(1 m)`。
+
+> Aevia 让量的量纲成为类型，让单位成为编译期尺度，让公式成为一等值，让数值结果成为显式请求。
+
+## 设计目标
+
+1. **构造即正确的量纲** — 加、减、比较要求量纲相等；乘、除、幂按量纲代数组合；超越函数要求无量纲参数。
+2. **符号与数值是同一语言的两个阶段** — 同一表达式既可化简为闭式，也可在点上求值。
+3. **代码如数学** — 单位字面量（`9.81 m/s^2`）、Unicode 标识符（`Δt`）、中缀运算符、管道 `|>`、模式匹配。
+4. **纯核心与显式效应** — 无可变状态或隐式 IO；效应限定在 `IO`，纯函数可自由并行、缓存、微分与代换。
+5. **可预测性能** — 严格求值；张量秩在类型中、形状在运行时已知；热点下沉到 RSSN 内核与 JIT；符号搜索预算显式。
+6. **小核心与厚标准库** — 数学、单位、线性代数、统计、ODE/PDE 与绘图都在库中。
+7. **会教学的错误** — 量纲错误同时指出两侧量纲并建议修复方式。
+
+非目标：无手动内存管理或 `unsafe`，不做证明助手式依赖类型，不嵌入 Python，不允许用户自定义语法或宏，不自动并行（使用 `par_map` 等显式原语）。
+
+## 快速体验
+
+```aevia
+module Kinematics
+
+open Units.SI
+import Math { sqrt }
+
+let g = 9.80665 m/s^2
+
+fn fall_time(h: Float[L]): Float[T] =
+    sqrt(2 * h / g)
+
+fn main(): IO Unit = do
+    let h = 20.0 m
+    println("fall time from {h} = {fall_time(h)}")
+```
+
+```console
+$ aevia run kinematics.aev
+fall time from 20.0 m = 2.0196199771025523 s
+```
+
+`h : Float[L]`、`g : Real[L/T^2]`；量纲代数给出 `2 * h / g` 的量纲 `T^2`，`sqrt` 将指数减半得到 `Float[T]`。写成 `h + g` 则程序无法运行。
+
+```aevia
+fn energy(x: Real[Length]): Real[Energy] = (2 N/m) * x^2 / 2
+
+test "restoring force at three metres" =
+    let gradient = diff(energy)
+    approx(-gradient(3 m)) == Ok(-6.0 N)
+```
+
+## 类型系统
+
+- **种类与类型**：标量 `Scalar<ρ, δ>`（表面语法 `Int`、`Real[d]`、`Float[d]`、`Complex[d]`）、带行多态的记录、变体、类型方案、张量与函数。
+- **推断**：双向检查、泛化、弱变量与值限制。
+- **数值塔与提升**：提升格、幂的静态限制与超越函数的显式规则。
+- **张量**：类型中的秩与形状、字面量语法、逐元素运算、按秩分派的 `@`、索引，以及归约与线性代数的量纲规则。
+- **记录、行与变体**：行合一、记录更新、穷尽性与递归类型的正性。
+- **函数、闭包与尾调用**：显式闭包、为蹦床执行标记尾调用、无隐式可变性。
+
+### 量纲
+
+基本量纲为 `Length`、`Mass`、`Time`、`Current`、`Temperature`、`Amount` 与 `Luminosity`，并有 `L`、`T`、`M`、`Energy` 等派生别名。量纲是基本量纲的幂乘积；指数支持精确有理数、变量与符号原子上的有理函数。
+
+- **合一**：将两个量纲相除，用非零有理指数逐个孤立变量并传递代换。残余的具体指数是不匹配；残余的符号指数方程成为约束。
+- **量纲多态**：泛化量纲变量；刚性参数与弱变量遵循规范。
+- **算子规则**：覆盖标量、张量、微积分（`diff` 除以变量量纲，`integral` 乘以它）、统计与容器。
+- **零与无穷**：量纲多态（`Any`）；`NonMetric` 标记谓词、标签与容器。
+- **动态量纲（`Dyn`）**：用于与外部数据和 RSSN 调用交界；`Dyn` 运算在运行时检查。
+- **单位值**：携带量纲、尺度与可选仿射偏移。角度、比值与信息单位的量纲为 `1`。
+
+### 单位
+
+- 单位字面量如 `9.81 m/s^2`、`30 cm`、`2 KiB` 与上下文英寸 `3.5 in`，以及 `%`、IEC 位/字节前缀与有理幂。
+- **仿射点**：`degC` 与 `degF` 标识点；拒绝点的缩放、幂与加法。`quantity(20, degC) + quantity(2, K)` 表示在点上加温度差。
+- **精确换算**：有理数或含 π 的尺度保持 `sin(quantity(30, deg)) = sin(π/6)` 等恒等式；温度换算使用精确有理数，角度换算保留符号 π 因子。
+
+## 符号与数值两阶段
+
+符号与数值求值是同一表达式的两个阶段；后端（RSSN）提供单位、量纲推断、重写、数值内核、JIT 编译与物理仿真。
+
+- `diff(f)`、`simplify`、`solve`、`integral` 与 `approx` 向会话请求符号或数值工作。
+- `assuming p { ... }` 在命题下精化表达式；命题不可判定时 `by_cases` 构造 `exact_ite`。
+- `prove_report` 检查类型化目标，并报告哪些前提或多项式证书（Bernstein、SOS、CAD）确立了它；未决时给出溯因诊断。
+- `explain_interchange`、`swap_measure_integrals` 与收敛解释暴露经认证的微积分变换。
+- 可调用的 `@contract` 条件可跨越别名、泛型转发与接口序列化。
+
+```aevia
+let x = symbol("x")
+let y = symbol("y")
+fn refined_sqrt(t: Real): Real = assuming t > 0 { simplify(sqrt(t^2)) }
+
+test "automated SOS proving and scoped simplification" =
+    let sos = match prove_report(x^4 + 2 * y^2 + 1 > 0) with
+        | Ok(r) -> r.status == "Proven"
+        | Err(_) -> false
+    sos && approx(refined_sqrt(3)) == Ok(3.0)
+```
+
+## 模块、包与测试
+
+- 模块使用 `module`、`open`、`import` 与限定名；可见性显式；导入尊重选定导出与本地别名。
+- 包使用 `aevia.toml` 清单与锁文件；`aevia init` 生成项目骨架；`aevia-pkg` 解析、验证并发布到签名注册表。
+- 测试使用 `test "name" = ...` 表达式；`aevia test` 运行它们；`aevia check` 校验 `main`。
+- 标准库是语言的一部分：Prelude、`Math`、`LinearAlgebra`（稠密与稀疏）、`Calculus`、`Solve`/`Optimize`、`Stats`、`FFT`/`Interpolate`、`ODE`/`SDE`/`PDE`、`Data`、`Plot`、`Test`、`Measurement`、`Complex`、`NumberTheory`/`Combinatorics`/`Geometry`、`Physics`/`Simulate`、`Device` 与 `Rssn_*` 领域模块。实现提供 **41 个模块**（`calc`、`complex`、`dist`、`fft`、`geom`、`interp`、`linalg`、`npy`、`number`、`ode`、`pde`、`sde`、`sim`、`sparse`、`special`、`stats`、`table` 及内嵌 `.aev` 源）。
+
+## 语言规范
+
+规范性规范位于仓库 `spec/en/`：词法、语法、类型系统、量纲、单位、语义、模块、标准库、运行时、后端映射、设计权衡、可扩展性、文法与诊断。一致性使用 RFC 2119 关键词；符合实现必须接受测试语料中的每个程序，并以规定的诊断类别拒绝每个不良类型程序。
+
+<CardGroup cols={2}>
+  <Card title="Aevia 之书" icon="book" href="https://aevia.apich.org/book?lang=zh">
+    带可运行练习的分步手册。
+  </Card>
+  <Card title="标准库参考" icon="books" href="https://aevia.apich.org/stdlib?lang=zh">
+    全部 41 个模块的签名、量纲与示例。
+  </Card>
+  <Card title="编译器架构" icon="diagram-project" href="/zh-Hans/projects/aevia/compiler">
+    双工作区、IR、缓存、JIT 与 RSSN 桥接。
+  </Card>
+  <Card title="工具链与平台" icon="terminal" href="/zh-Hans/projects/aevia/toolchain">
+    CLI、LSP/DAP、包管理器与注册表。
+  </Card>
+</CardGroup>

@@ -1,0 +1,136 @@
+---
+title: "dtact FFI、过程宏与架构支持"
+description: "dtact 的 C/C++ ABI、#[dtact_init]/#[task]/#[export_fiber] 宏、零拷贝 Future 桥，以及 x86_64、AArch64、RISC-V 64 与 LoongArch64 的手写汇编上下文切换器。"
+---
+
+由于纤程自带栈，`dtact` 与外部函数接口及架构专属上下文切换天然契合。本页介绍 C/C++ ABI、过程宏、Rust Future 桥与支持的指令集。
+
+## 过程宏（`dtact-macros`）
+
+| 宏 | 作用 |
+| --- | --- |
+| `#[dtact_init(workers = 4, stack = "256K", capacity = "1024")]` | 将 `main` 转换为运行时引导：确定 `ContextPool` 竞技场与 worker 池大小，启动调度器，并把主体作为根纤程运行。接受 `workers`、`capacity`、`stack`、`safety`、`topology`、`numa` |
+| `#[task(priority = "...", kind = "...", stack = "...", ...)]` | 标注 `async fn`，使每次调用生成时应用生成时旋钮（见[调度器与旋钮](/zh-Hans/projects/dtact/scheduler#生成时旋钮)） |
+| `#[export_fiber]` | 将 Rust 函数导出为 C 可调用的纤程入口；选项经 `ClosureSpawnOptions` 传递 |
+
+## Rust Future 桥
+
+`src/future_bridge.rs` 把 Rust `async fn` Future 适配到有栈运行时：
+
+- `spawn` 将 Future 放到纤程上；轮询驱动 Future，`yield_now().await` 通过汇编切换器挂起纤程。
+- `dtact_await(handle)` 汇合纤程；`dtact_cancel(handle)` 请求取消。
+- 零拷贝放置尽量把 Future 载荷存入槽位预分配的栈区域，避免小到中型 Future 的额外堆分配。
+- `dtact::fiber_info(handle)` 读回诊断名称与纤程元数据。
+
+## C / C++ FFI
+
+头文件 `dtact.h` 与 `dtact.hpp` 由 `cbindgen`（`cbindgen.toml`、`cbindgen-cxx.toml`）生成并提交到仓库。
+
+| C 符号 | 用途 |
+| --- | --- |
+| `dtact_default_config()` | 返回默认 `dtact_config_t`（`workers`、`fiberCapacity`、`stackSize`、`safetyLevel`、`topology`、`numa`） |
+| `dtact_init(&cfg)` | 分配并启动运行时，返回不透明句柄 |
+| `dtact_run(rt)` | 阻塞调用线程，启动 worker 线程，在 `dtact_shutdown()` 后返回 |
+| `dtact_shutdown()` | 请求干净关闭运行时 |
+| `dtact_default_spawn_options()` | 返回默认 `dtact_spawn_options_t` |
+| `dtact_fiber_launch(fn, arg)` | 以默认选项启动根级纤程 |
+| `dtact_fiber_launch_ext(fn, arg, &opts)` | 以单纤程 `priority`、`affinity`、`kind`、`switcher`、`stack_size`、`safety` 启动 |
+| `dtact_fiber_launch_with_cleanup(...)` / `_ext` | 带纤程销毁清理回调的启动 |
+| `dtact_await(handle)` | 在另一纤程中汇合 |
+| `dtact_cancel(handle)` | 请求取消纤程 |
+| `dtact_abort()` | 中止运行时 |
+| `dtact_free_arg(ptr)` | 释放为纤程分配的参数（纤程结束时调用） |
+
+```c
+#include "dtact.h"
+
+void master_fiber(void* arg) {
+    dtact_handle_t handles[5];
+    for (int i = 0; i < 5; i++) {
+        int* val = malloc(sizeof(int));
+        *val = i;
+        dtact_spawn_options_t opts = dtact_default_spawn_options();
+        if (i % 2 == 0) {
+            opts.mKind = 1;          // IO
+            opts.mSwitcher = 1;      // CrossThreadNoFloat
+            opts.mPriority = 0;      // Low：优先被偏转
+            opts.mStackSize = 64 * 1024;
+        } else {
+            opts.mKind = 3;          // System
+            opts.mSwitcher = 0;      // CrossThreadFloat
+            opts.mPriority = 2;      // High：倾向留在本地
+            opts.mSafety = 2;        // 每次挂起检查金丝雀
+        }
+        handles[i] = dtact_fiber_launch_ext(worker_fiber, val, &opts);
+    }
+    for (int i = 0; i < 5; i++) dtact_await(handles[i]);
+    dtact_shutdown();
+}
+
+int main(void) {
+    dtact_config_t cfg = dtact_default_config();
+    cfg.mWorkers = 4;
+    cfg.mFiberCapacity = 1024;
+    cfg.mStackSize = 256 * 1024;
+    void* rt = dtact_init(&cfg);
+    dtact_fiber_launch(master_fiber, NULL);
+    dtact_run(rt);   // 阻塞直到 dtact_shutdown()
+    return 0;
+}
+```
+
+示例套件构建：`cd examples && make && ./c_async`。
+
+## 上下文切换器与支持架构
+
+`src/context_switch.rs` 包含手写汇编切换器及可选变体，使切换成本匹配负载：
+
+| 架构 | 说明 |
+| --- | --- |
+| **x86_64** | 原生 System V 寄存器保存/恢复；浮点与非浮点变体；跨线程与同线程切换器 |
+| **AArch64** | 原生切换器，统一支持 **BTI/PAC** |
+| **RISC-V 64** | 原生上下文切换 |
+| **LoongArch64** | 原生上下文切换 |
+
+- **浮点与非浮点保留** — 跳过 FP/SIMD 状态保存的切换器为纯整数纤程降低切换成本。
+- **跨线程与同线程** — 纤程可能在 worker 间迁移时必须使用跨线程切换器；固定任务用同线程切换器更便宜。
+- C ABI 通过 `dtact_spawn_options_t.mSwitcher` 暴露切换器选择。
+
+## 仓库结构
+
+| Crate / 路径 | 职责 |
+| --- | --- |
+| `src/dta_scheduler.rs` | 去中心化 P2P 网格调度器、有界无锁邮箱与偏转逻辑 |
+| `src/context_switch.rs` | 各架构手写汇编切换器 |
+| `src/memory_management.rs` | 无锁 `ContextPool` 竞技场、零拷贝 Future 放置与栈金丝雀 |
+| `src/future_bridge.rs` & `src/c_ffi.rs` | Rust `Future` 轮询桥与 C/C++ FFI |
+| `dtact-macros/` | `#[dtact_init]`、`#[task]`、`#[export_fiber]` |
+| `dtact-util/` | 异步 I/O 模块与阻塞 C ABI |
+| `benches/`、`fuzz/`、`tests/` | Criterion 套件、libFuzzer 目标、Loom 与 proptest 并发测试 |
+
+## 构建与测试
+
+```bash
+git clone https://github.com/Apich-Organization/dtact.git
+cd dtact
+cargo build
+cargo test
+cargo bench          # 可选，核心调度器变更建议运行
+```
+
+涉及调度、切换器或竞技场的贡献应附带基准，并在适用时添加 Loom 模型。见[贡献政策](/zh-Hans/policies/contributor-policy)与[行为准则](/zh-Hans/policies/code-of-conduct)。
+
+<CardGroup cols={2}>
+  <Card title="调度器与旋钮" icon="bolt" href="/zh-Hans/projects/dtact/scheduler">
+    ContextPool、P2P 网格、拓扑与单纤程选项。
+  </Card>
+  <Card title="dtact-util" icon="plug" href="/zh-Hans/projects/dtact/dtact-util">
+    Native、Tokio 与 sync 后端及阻塞 C ABI。
+  </Card>
+  <Card title="API 参考" icon="book" href="https://docs.rs/dtact">
+    `dtact` 与 `dtact-macros` 的生成 rustdoc。
+  </Card>
+  <Card title="dtact 概览" icon="globe" href="/zh-Hans/projects/dtact">
+    返回项目概览。
+  </Card>
+</CardGroup>

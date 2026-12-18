@@ -55,11 +55,13 @@ flowchart LR
 | --- | --- | --- |
 | `std` / `alloc` | 是（`std`） | `std::io` 流式读写与 `alloc` 容器（关闭即可运行于 `no_std`） |
 | `derive` | 是 | 通过 `bincode_derive-next` 启用派生宏 |
-| `simd` | 是 | `x86_64` 与 `AArch64` 硬件加速 varint 扫描 |
 | `zero-copy` | 否 | `#[derive(ZeroCopy)]`、`ZeroBuilder`、`RelativePtr` 与 `DeepValidator` |
 | `static-size` | 否 | 编译期 `MAX_SIZE` 与 `PACKED_MAX_SIZE` 字节上界 |
 | `serde` | 否 | `bincode_next::serde::*` 入口及 `#[bincode(with_serde)]` 字段桥接 |
-| `async-fiber` | 否 | 基于 Unified Fiber-backed Async (UFA) 的零开销异步解码 |
+| `async-fiber` / `tokio` | 否 | 基于 Unified Fiber-backed Async (UFA) 的零开销异步解码 |
+| `full` | 否 | 启用以上全部特性 |
+
+SIMD varint 扫描（`x86_64` 上的 SSE2、`AArch64` 上的 NEON）现在按目标架构自动选择；旧的 `simd` 与 `hw-acceleration` 特性仅为语义化版本兼容保留为弃用空操作。
 
 ## 配置构建器与线缆格式
 
@@ -120,3 +122,17 @@ fn main() {
 }
 ```
 </CodeGroup>
+
+## 深入指南
+
+<CardGroup cols={3}>
+  <Card title="线格式规范" icon="binary" href="/zh-Hans/projects/bincode-next/wire-format">
+    端序、varint、fixint、集合、位打包布局与 CBOR 模式。
+  </Card>
+  <Card title="特性与 API 指南" icon="puzzle-piece" href="/zh-Hans/projects/bincode-next/features">
+    零拷贝构建器、静态大小界、指纹、serde 路由与异步纤程。
+  </Card>
+  <Card title="迁移指南" icon="arrow-right-arrow-left" href="/zh-Hans/projects/bincode-next/migration">
+    从 bincode 1.x/2.x 的 `Options` 与 serde 派生迁移到 `Configuration` 与原生派生。
+  </Card>
+</CardGroup>

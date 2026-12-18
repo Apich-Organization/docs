@@ -1,0 +1,135 @@
+---
+title: "bincode-next 线格式规范"
+description: "bincode-next 的字节级布局：端序、基本类型编码、varint 与 fixint 整数、集合、字符串、枚举、位级打包结构体与 CBOR 模式。"
+---
+
+`bincode-next` 采用紧凑、无冗余的编码：编码后大小与运行时内存中的大小相同或更小。线上没有字段名、类型标签或填充——解码器必须知道模式，且配置始终是每次调用的显式参数。
+
+## 术语
+
+- **变体（Variant）** — 枚举类型的特定构造器或分支。
+- **变体载荷** — 特定变体的关联数据。
+- **判别值（Discriminant）** — 枚举变体的唯一标识，通常为整数。
+- **基本类型** — 具有直接、明确二进制表示的原始类型。
+
+## 端序
+
+默认字节序为**小端**：多字节值最低有效字节在前。可用 `with_big_endian()` 或 `with_little_endian()` 配置。
+
+- 多字节整数与浮点数受端序影响。
+- 单字节值（`u8`、`i8`）不受影响。
+- 结构与集合顺序永不因端序改变。
+
+## 基本类型
+
+| 类型 | 编码 |
+| --- | --- |
+| `bool` | 一字节：`false` = `0`，`true` = `1`。其他值抛出 `DecodeError::InvalidBooleanValue` |
+| 整数 | 按配置的 `IntEncoding`；有符号整数使用补码 |
+| `f32` / `f64` | IEEE 754-2008 binary32 / binary64；次正规数、quiet NaN 与 signaling NaN 的位模式精确保留 |
+| `char` | 32 位无符号 Unicode 标量值，有效范围 `0x0000..=0xD7FF` 与 `0xE000..=0x10FFFF`；否则 `DecodeError::InvalidCharEncoding` |
+
+## IntEncoding
+
+### VarintEncoding（`config::standard()` 默认）
+
+无符号整数 `u` 的编码：
+
+| 范围 | 线上字节 |
+| --- | --- |
+| `u < 251` | 单字节，值为 `u` |
+| `251 <= u < 2^16` | 字面量 `251`，后接 `u16` |
+| `2^16 <= u < 2^32` | 字面量 `252`，后接 `u32` |
+| `2^32 <= u < 2^64` | 字面量 `253`，后接 `u64` |
+| `2^64 <= u < 2^128` | 字面量 `254`，后接 `u128` |
+
+`usize` 编码为 `u64`，`isize` 编码为 `i64`。有符号 varint 先做 zig-zag 编码，再套用无符号规则。
+
+### FixintEncoding（`config::legacy()` 使用）
+
+- 定长整数（`u16..u128`、`i16..i128`）按配置端序直接写入。
+- 枚举判别值编码为 `u32`。
+- 长度与 `usize` 编码为 `u64`。
+
+## 集合
+
+- **变长集合**（`Vec`、`String`、映射、集合）先按配置的 `IntEncoding` 写入长度，再按顺序写入各元素。
+- **定长数组**从不编码长度；元素严格按序跟随。
+- **`String` / `&str`** 为 UTF-8 字节序列：先长度，再原始字节，无空终止符或 BOM。
+
+## 结构与枚举
+
+- **结构体**：字段按声明顺序编码，无字段名或填充。
+- **枚举**：先编码判别值（varint 或 `u32` fixint；位打包下若全部为单元变体则取 `ceil(log2(N))` 位），再按顺序编码变体载荷字段。
+- **`Option<T>`**：判别值（`None` 为 `0`，`Some` 为 `1`），存在时后接载荷。
+
+## 位级打包布局
+
+启用 `config.with_bit_packing()` 且类型派生 `BitPacked` 时，连续的 `#[bincode(bits = N)]` 字段以位粒度共享字节。
+
+**布局原则：**
+
+- 字段被打包进能容纳它们的最小字节数。
+- 位从每字节的最低有效位（LSB）填向最高有效位（MSB）。
+- 跨字节边界的字段从下一字节的 LSB 继续。
+- 所有位打包字段编码完毕后冲刷位缓冲，最后一字节剩余位补零到下一字节边界。
+
+**支持字段**：显式位宽的整数、`bool`（1 位）以及所有变体均为单元变体的枚举（判别值取 `ceil(log2(N))` 位）。启用 `static-size` 时，`PACKED_MAX_SIZE` 给出打包生效时更紧的最坏界。
+
+```rust
+use bincode_next::{config, BitPacked};
+
+#[derive(BitPacked, PartialEq, Debug)]
+struct Telemetry {
+    #[bincode(bits = 1)]
+    is_active: bool,
+    #[bincode(bits = 1)]
+    has_error: bool,
+    #[bincode(bits = 3)]
+    mode: u8,
+}
+
+let cfg = config::standard().with_bit_packing();
+let t = Telemetry { is_active: true, has_error: false, mode: 5 };
+assert_eq!(bincode_next::encode_to_vec(&t, cfg).unwrap().len(), 1);
+```
+
+## 依赖配置的扩展
+
+这些选项扩展基础格式；解码器必须使用相同配置（模式指纹可检测不匹配）：
+
+| 选项 | 线上效果 |
+| --- | --- |
+| `.with_fingerprint()` | 前缀 64 位模式哈希，覆盖字段名、类型、顺序与完整配置（格式、端序、整数编码、CBOR 选项）。不匹配返回 `DecodeError::SchemaHashMismatch` |
+| `.with_cbor_format()` | 将整条消息切换为 RFC 8949 CBOR 编码；所有派生不变 |
+| `.with_deterministic_cbor()` | 规范 CBOR（映射键排序、最短形式整数），适用于哈希或签名 |
+| `.with_limit::<N>()` | 解码期间强制严格的字节分配上限 |
+| `zero-copy` 类型 | 扁平的 `#[repr(C, u8)]` 布局字节块与自相对指针（`RelativePtr<T, OFFSET_SIZE>`），无需反序列化即可作为类型化引用读取 |
+| `async-fiber` | 基于 `futures_io::AsyncRead` 的异步解码（Unified Fiber-backed Async，UFA）；线上字节相同 |
+
+## 性能说明
+
+线格式与实现策略无关，但解码器可利用：
+
+1. **SIMD varint 扫描** — 在 x86_64 上用 SSE2、AArch64 上用 NEON 扫描连续单字节 varint（值 `0..250`）；按目标架构自动选择。
+2. **批量复制** — fixint 编码且目标端序匹配时可用 `memcpy` 复制切片。
+3. **单遍分配** — 预分配集合并读入未初始化内存，避免零初始化开销。
+
+## 兼容性
+
+`bincode-next` 在相同配置下与 `bincode` 2.x 线格式兼容，并通过 `config::legacy()`（fixint、小端；1.3+ 默认再加 `.with_variable_int_encoding()`）支持旧版 1.x 布局。`compatibility/` 工作区对两条版本线运行跨版本测试。
+
+<CardGroup cols={2}>
+  <Card title="特性与 API" icon="puzzle-piece" href="/zh-Hans/projects/bincode-next/features">
+    位打包、零拷贝、静态大小界、指纹、CBOR、serde 与异步纤程。
+  </Card>
+  <Card title="迁移指南" icon="arrow-right-arrow-left" href="/zh-Hans/projects/bincode-next/migration">
+    从 bincode 1.x/2.x、serde 与 `Options` 迁移到 `Configuration`。
+  </Card>
+  <Card title="GitHub 规范" icon="book" href="https://github.com/Apich-Organization/bincode/blob/main/docs/spec.md">
+    权威线格式规范。
+  </Card>
+  <Card title="bincode-next 概览" icon="globe" href="/zh-Hans/projects/bincode-next">
+    返回项目概览。
+  </Card>
+</CardGroup>

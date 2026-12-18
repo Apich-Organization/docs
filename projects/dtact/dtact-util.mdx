@@ -1,0 +1,118 @@
+---
+title: "dtact-util: Async I/O Backends & C ABI"
+description: "dtact-util's native, Tokio, and sync backends, its io/fs/process/signal/stream/timer modules, initialization pools, and the blocking C ABI for embedding."
+---
+
+`dtact-util` gives workloads a real choice at the I/O layer instead of forcing the DTA scheduler's trade-offs onto every workload. The scheduler itself stays agnostic of I/O state; `dtact-util` supplies asynchronous I/O, filesystem, process, signal, stream, and timer primitives on top of it.
+
+## Three Backends
+
+| Backend | Feature | Implementation | Prefer when |
+| --- | --- | --- | --- |
+| **`native`** (default) | default | Hand-rolled lock-free driver: `io_uring` on Linux, IOCP on Windows, `kqueue` via `mio` elsewhere, built directly on Dtact's own fiber scheduler | I/O is long-lived and/or highly concurrent — sustained connections, steady-state servers, or mixed compute and I/O fibers on one runtime |
+| **`tokio`** | `tokio` | Thin wrapper over Tokio's reactor (`tokio::net` / `fs` / `process` / `signal` / `time`) | Embedding in or alongside a Tokio application, or workloads dominated by large numbers of short-lived connections |
+| **`sync`** (standalone) | `sync` | Lightweight backend-agnostic asynchronous and synchronous utility primitives | Pure high-throughput utility primitives without a runtime backend |
+
+Both I/O backends expose the same public surface — `io`, `fs`, `process`, `signal`, `stream`, and `timer` — so switching backends is a `Cargo.toml` feature flip, not a rewrite. The `sync` module does not support the `tokio` mode.
+
+```toml
+[dependencies]
+dtact = "0.2"
+dtact-util = "0.2"                       # native (default)
+# dtact-util = { version = "0.2", features = ["tokio"] }
+```
+
+## Module Overview
+
+| Module | Highlights |
+| --- | --- |
+| `io` | `DtactTcpListener`, `DtactTcpStream`; adopt existing `std` listeners with `from_std`; accept/connect/read/write |
+| `fs` | `DtactFile` create/open/read/write/`sync_all`; `create_dir_all`, `remove_file` |
+| `process` | Spawn child processes, pipe stdout, wait for exit codes |
+| `signal` | Asynchronous signal notification |
+| `stream` | In-process duplex pipes via `stream::pair(capacity)` |
+| `timer` | `sleep(Duration)` and interval ticks |
+
+`io` and `fs` each own a small dedicated worker-thread pool, independent of the DTA scheduler's fiber workers; initialize them once up front with `io_init(n)` and `fs::init(n)`.
+
+## Rust Example
+
+```rust
+use dtact::{dtact_await, dtact_init};
+use dtact_util::io::{DtactTcpListener, DtactTcpStream, init as io_init};
+use dtact_util::stream;
+use dtact_util::{fs, timer};
+use std::time::Duration;
+
+#[dtact_init(workers = 4, stack = "256K", capacity = "1024")]
+fn main() {
+    io_init(2);
+    fs::init(1);
+
+    let timer_handle = dtact::spawn(async move {
+        timer::sleep(Duration::from_millis(20)).await;
+    });
+
+    let stream_handle = dtact::spawn(async move {
+        let (a, b) = stream::pair(64);
+        a.write(b"ping").await.unwrap();
+        let mut buf = vec![0u8; 4];
+        b.read(&mut buf).await.unwrap();
+    });
+
+    let io_handle = dtact::spawn(async move {
+        let std_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = std_listener.local_addr().unwrap();
+        let listener = DtactTcpListener::from_std(std_listener).unwrap();
+
+        let server = dtact::spawn(async move {
+            let (mut stream, _peer) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 32];
+            let n = stream.read(&mut buf).await.unwrap();
+            stream.write(&buf[..n]).await.unwrap();
+        });
+
+        let mut client = DtactTcpStream::connect(addr).await.unwrap();
+        client.write(b"ping").await.unwrap();
+        let mut buf = [0u8; 32];
+        client.read(&mut buf).await.unwrap();
+        dtact_await(server);
+    });
+
+    for h in [timer_handle, stream_handle, io_handle] {
+        dtact_await(h);
+    }
+}
+```
+
+## C ABI (`ffi` feature)
+
+An optional `ffi` feature exposes all six modules as a blocking/synchronous C ABI (`dtact_util/dtact_util.h`) for embedding from C and C++:
+
+- Timer: `dtact_util_timer_sleep_ms`, `dtact_util_timer_interval_create` / `tick` / `free`.
+- Filesystem: `dtact_util_fs_init`, `dtact_util_fs_file_create` / `open` / `write` / `read` / `sync` / `close`.
+- Stream: `dtact_util_stream_pair_create`, `dtact_util_stream_read` / `write` / `free`.
+- Networking: `dtact_util_io_init`, `dtact_util_io_listener_bind`, `dtact_util_io_listener_accept`, `dtact_util_io_stream_connect` / `read` / `write` / `close`.
+- Process: `dtact_util_process_init`, `dtact_util_process_spawn`, `dtact_util_process_child_take_stdout`, `dtact_util_process_stdout_read`, `dtact_util_process_child_wait`.
+- Errors: `dtact_util_last_error_message()` returns the recorded error for the last failed call.
+
+End-to-end examples live in `examples/rust_dtact_util.rs` and `examples/c_dtact_util.c`, built via `examples/Makefile` targets `run_rust_util` and `run_util`.
+
+## Platform Notes
+
+`dtact` targets Linux first: self-organizing traffic scheduling with limited information and a user-space-first execution model contrast with operating systems (notably Windows) that prioritize suspension-first behaviour for GUI interactivity. Expect variance in some asynchronous primitives on those platforms; the project prioritizes the integrity and performance of its core design over patching OS-level I/O stack behaviour.
+
+<CardGroup cols={2}>
+  <Card title="Scheduler & Knobs" icon="bolt" href="/projects/dtact/scheduler">
+    ContextPool, P2P mesh deflection, topology, and spawn-time knobs.
+  </Card>
+  <Card title="FFI, Macros & Architectures" icon="plug" href="/projects/dtact/ffi-and-architectures">
+    `dtact.h`, proc macros, context switchers, and zero-copy futures.
+  </Card>
+  <Card title="API Reference" icon="book" href="https://docs.rs/dtact-util">
+    Generated rustdoc for `dtact-util`.
+  </Card>
+  <Card title="dtact Overview" icon="globe" href="/projects/dtact">
+    Back to the project overview.
+  </Card>
+</CardGroup>

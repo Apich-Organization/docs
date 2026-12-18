@@ -1,0 +1,101 @@
+---
+title: "dtact 调度器：ContextPool、P2P 网格与生成时旋钮"
+description: "dtact 如何调度有栈纤程：无锁 ContextPool 竞技场、去中心化 P2P 网格偏转、拓扑模式、七个生成时旋钮、栈安全与适用负载。"
+---
+
+`dtact` 是面向硬件级控制、异构编排与零拷贝 C/C++ 互操作的非抢占式有栈协程（纤程）运行时。其调度器 **DTA** 用预分配无锁上下文竞技场上的去中心化 P2P 网格取代全局工作窃取队列。
+
+## 核心架构
+
+```mermaid
+flowchart TB
+    Spawn["spawn / #[task]（7 个生成时旋钮）"] --> Pool["ContextPool（预分配无锁竞技场）"]
+    Pool -->|"纤程栈上的零拷贝 Future"| WorkerA["Worker A（有界无锁邮箱）"]
+    WorkerA -->|"邮箱满 -> 偏转"| Mesh["P2P 网格拓扑（SameCore / SameCCX / SameNUMA / Any）"]
+    Mesh --> WorkerB["Worker B（邻近缓存域）"]
+    WorkerA --> Switcher["汇编上下文切换器（x86_64 · AArch64 · RISC-V 64 · LoongArch64）"]
+    Switcher --> Util["dtact-util（native io_uring/IOCP/kqueue · tokio · sync）"]
+```
+
+- **无锁 `ContextPool` 竞技场**：纤程执行上下文位于预分配的无锁内存池，按 `capacity` 个槽位与每槽 `stack` 字节栈大小划分，高频生成时无需堆分配。
+- **零拷贝 Future 放置**：Rust 调用方的小到中型 `Future` 载荷尽量直接放在纤程预分配栈上，减少堆分配。
+- **P2P 网格偏转**：worker 只从自己的有界无锁邮箱取任务。邮箱满（热核）时，溢出工作偏转到配置的缓存或 NUMA 域内邻近 worker，而非争用全局队列。
+- **有栈执行**：让出执行会做完整 CPU 寄存器上下文切换，比轮询无栈状态机更重，但挂起的纤程保留 C 栈——这正是跨语言 FFI 与阻塞式代码自然工作的原因。
+- **有限信息下的自组织流量调度**：调度器对 I/O 状态保持无知，模块边界严格解耦。
+
+## 生成时旋钮
+
+通过 `#[task(...)]`、`ClosureSpawnOptions` 或 `dtact_spawn_options_t` 生成的每个纤程都会应用七个运行时旋钮——它们作用于运行中的纤程，而不只是记录：
+
+| 旋钮 | 作用 |
+| --- | --- |
+| `priority` | `Low` / `High` 偏置工作偏转阈值（更早/更晚离开当前核）。`Critical` 从不偏转，插入所属 worker 队列前端，找不到空间时停驻而非交给第三个 worker。`Normal` 精确复现无优先级行为 |
+| `kind` | 为 `wait_pinned` 中的自适应自旋预算播种（`Compute` 自旋最久，`IO` 最短） |
+| `affinity` | 选择偏转邻域：`SameCore` 固定，`SameCCX` / `SameNUMA` 限制偏转范围，`Any` 可去任意处 |
+| `topology_mode` | 单纤程覆盖运行时拓扑：`P2PMesh` 将偏转限制在其 CCX，`Global` 即使在 `P2PMesh` 运行时也可到达任意 worker，`Pinned` 从不迁移。未设置则继承运行时默认 |
+| `stack` | 实际授予纤程的栈。它从零拷贝缓冲区顶部开始，向下穿过槽位保留的栈区域增长；请求被钳制到单槽容量（`STACK_CLAMPED_SPAWNS` 统计钳制次数） |
+| `safety` | 单纤程栈溢出策略：`Safety0` 无，`Safety1` 终止时检查金丝雀，`Safety2` 每次挂起时检查金丝雀（`STACK_CANARY_TRIPS` 统计触发次数） |
+| `name` | 附加到纤程，用于中止/溢出/panic 诊断；可通过 `dtact::fiber_info(handle)` 读回 |
+
+闭包路径（`spawn_with_stack`、`spawn_closure`、`#[export_fiber]`）通过 `ClosureSpawnOptions` 接受同一组旋钮；C 侧全部可通过 `dtact_spawn_options_t`（`priority`、`affinity`、`kind`、`switcher`、`stack_size`、`safety`）访问。
+
+## 运行时级配置
+
+`#[dtact_init(workers = 4, stack = "256K", capacity = "1024")]` 与 `dtact_config_t` 决定上下文竞技场与 worker 池大小：
+
+| 字段 | 含义 |
+| --- | --- |
+| `workers` | 运行时 worker 线程数 |
+| `capacity` | `ContextPool` 中的纤程槽位数 |
+| `stack` | 每槽栈字节数 |
+| `safety` | 默认栈溢出策略 |
+| `topology` | `P2PMesh`、`Global` 或 `Pinned` |
+| `numa` | 放置与偏转的 NUMA 感知 |
+
+## 性能特征与适用负载
+
+- **任务生成与偏转**：无锁竞技场与网格偏转使 `dtact` 擅长生成大量任务并吸收局部争用（热核）。
+- **让出开销**：原始让出比 Tokio 等无栈运行时更重。`dtact` 适合让出成本被实际工作摊薄，或 C-FFI 与有栈执行是主要需求的负载。
+- **最佳适配**：中高负载的 Bag-of-Tasks（BoT）、并行批处理、Rust/C++ 混合编排，以及把 DTA 当作并行化加速器的场景。
+- **已知边界**：针对任意依赖 DAG 形状负载的竞争比分析尚未完成；海量短连接 I/O 场景下，`dtact-util` 的 `tokio` 后端更能摊薄连接抖动成本。
+
+## 最小示例
+
+```rust
+use dtact::{dtact_await, dtact_init, spawn, task, yield_now};
+
+#[task(priority = "Normal", kind = "Compute", stack = "256K")]
+async fn worker(id: u32) {
+    for i in 0..3 {
+        println!("[Fiber {id}] step {i}");
+        yield_now().await;
+    }
+}
+
+#[dtact_init(workers = 4, stack = "256K", capacity = "1024")]
+fn main() {
+    let handles: Vec<_> = (0..5).map(|i| spawn(worker(i))).collect();
+    for h in handles {
+        dtact_await(h);
+    }
+}
+```
+
+## 验证
+
+仓库提供 Criterion 基准套件（生成/汇合、热核偏转等）、libFuzzer 目标、Loom 并发模型与 proptest 套件。OpenSSF Best Practices 与 Scorecard 徽章随项目跟踪模糊测试与 Miri。
+
+<CardGroup cols={2}>
+  <Card title="dtact-util 异步 I/O" icon="bolt" href="/zh-Hans/projects/dtact/dtact-util">
+    Native、Tokio 与 sync 后端；io/fs/process/signal/stream/timer 模块。
+  </Card>
+  <Card title="FFI、宏与架构" icon="plug" href="/zh-Hans/projects/dtact/ffi-and-architectures">
+    C/C++ 头文件、过程宏与汇编上下文切换器。
+  </Card>
+  <Card title="API 参考" icon="book" href="https://docs.rs/dtact">
+    `dtact`、`dtact-macros` 与 `dtact-util` 的生成 rustdoc。
+  </Card>
+  <Card title="dtact 概览" icon="globe" href="/zh-Hans/projects/dtact">
+    返回项目概览。
+  </Card>
+</CardGroup>

@@ -1,0 +1,156 @@
+---
+title: "Security Policy"
+description: "Organization-wide security policy: supported versions, coordinated vulnerability disclosure, PGP key, safe harbor, dual-use review, supply-chain integrity, and the member security baseline."
+---
+
+This **Security Policy** covers all repositories, crates, and services maintained by Apich Organization. Project-specific `SECURITY.md` files remain authoritative for supported version lines and any extra rules; this page is the organization-wide baseline.
+
+<Warning>
+  **Do not open public GitHub issues for security vulnerabilities.** A public issue exposes details before a fix is available. Send reports privately to [security@apich.org](mailto:security@apich.org).
+</Warning>
+
+## 1. Scope
+
+**In scope**: source code and release artifacts of `rssn`, `aevia` (compiler, runtime, package manager, registry server, playground), `bincode-next`, `cargo-slide`, `dtact`, `ensia`, `virtue`; this documentation site; and organization-operated services (`apich.org`, `docs.apich.org`, `aevia.apich.org`, `forum.apich.org`, `status.apich.org`, `apich.zulipchat.com`).
+
+**Out of scope**: issues in third-party dependencies without a project-specific impact (report upstream, and tell us if our usage is affected); social engineering of contributors or maintainers; physical attacks; denial-of-service through resource exhaustion without a specific defect; and vulnerabilities in services we merely link to.
+
+## 2. Supported Versions
+
+Security fixes are issued for the current maintained release lines:
+
+| Project | Supported lines | Notes |
+| --- | --- | --- |
+| `rssn` | `0.3.x` and newer | Older than `0.3.0` is unsupported |
+| `aevia` | `0.1.x` toolchain and platform | Pairs with the matching RSSN release line |
+| `bincode-next` | `3.x` active; `2.1.x` security updates only | Older than `2.1.0` is end of life |
+| `cargo-slide` | Latest minor release line | See the repository `SECURITY.md` for the current table |
+| `dtact` | `0.2.x` and newer | Older than `0.2.0` is end of life |
+| `ensia` | Latest release and `main` | LLVM 21–23+ supported toolchains |
+| `virtue-next` | Latest minor release | Strict semver |
+
+If you are unsure whether your version is supported, include the version or commit hash in your report and we will tell you.
+
+## 3. Reporting a Vulnerability
+
+### 3.1 Channel
+
+- **Email**: [security@apich.org](mailto:security@apich.org)
+- **RFC 9116 contact file**: [https://apich.org/.well-known/security.txt](https://apich.org/.well-known/security.txt)
+- **PGP public key**: [apich-security.asc](https://apich.org/assets/security-pgp.asc)
+- **PGP fingerprint**: `BB45 2767 B5A4 BDFD B606 2D83 1373 B738 BCD8 A75D`
+
+Encrypt reports with the PGP key where possible, especially when they contain exploit details or sensitive data. The same key is published in each project's `SECURITY.md`.
+
+### 3.2 What to Include
+
+- Affected project, version or commit, and component (crate, binary, CLI flag, ABI boundary, service endpoint).
+- A clear description of the vulnerability class and the impact you observed or demonstrated.
+- Minimal reproduction steps or a proof of concept; a crash log, sanitizer output, or failing test case helps.
+- Preconditions and threat model (local attacker, malicious input, network exposure, privileged context).
+- Whether you have disclosed the issue elsewhere, and your preferred attribution name and contact.
+
+### 3.3 AI-Assisted and Automated Reports
+
+- **Reports must be human-verified.** Include a reproduction you actually ran and the behavior you actually observed. AI-fabricated vulnerability reports, speculative "maybe" findings, and hallucinated stack traces will be closed.
+- Automated scanners may be used to discover candidates, but **a human must confirm the finding and its impact** before reporting, and must not send high-volume speculative reports.
+- Active scanning must respect [§5](#5-safe-harbor--good-faith-research): no disruption, no data exfiltration, no testing on accounts or systems you do not own.
+
+## 4. What to Expect
+
+| Step | Commitment |
+| --- | --- |
+| Acknowledgment | We acknowledge every report and aim to respond within **7 days** |
+| Triage | We confirm or dispute the issue, assign a severity, and tell you our planned timeline |
+| Fix & verification | We develop a fix, coordinate a disclosure date with you, and credit you unless you prefer otherwise |
+| Advisory | For confirmed issues we publish a GitHub Security Advisory and, for Rust crates, a RustSec advisory through [Apich-Organization/advisory-db](https://github.com/Apich-Organization/advisory-db) where applicable |
+| Disclosure timeline | Default coordinated disclosure is **90 days** after acknowledgment, or sooner if a fix is released; we will coordinate with you if more time is genuinely needed |
+
+We do not pay bug bounties at this time, but we credit reporters in advisories and release notes and are happy to provide a written acknowledgment.
+
+## 5. Safe Harbor & Good-Faith Research
+
+We consider security research conducted in good faith under this policy to be authorized, and we will not pursue legal action or ask platforms to action accounts for it. Good faith means you:
+
+- test only against your own accounts, local installations, or the official services within the limits below;
+- avoid privacy violations, destruction of data, and interruption or degradation of services (no volumetric or load testing against production);
+- do not exfiltrate, retain, or share other users' data; stop immediately if you encounter it and report what happened;
+- give us a reasonable opportunity to fix the issue before public disclosure;
+- do not exploit a finding beyond what is needed to demonstrate it;
+- comply with applicable law.
+
+**For the Aevia playground and registry**: use the documented interfaces, do not attempt to escape the sandbox to attack the host or other tenants, and do not run resource-exhaustion workloads against shared infrastructure.
+
+## 6. Dual-Use Projects
+
+Some projects have defensive and offensive dual-use potential and are subject to explicit ethics and legal notices:
+
+- **Ensia (OLLVM-Next)** — compiler obfuscation. See `ETHICS.md` and `LEGAL.md`. Prohibited uses include malware, surveillance violating privacy, and any illegal activity. Users are solely responsible for binaries they obfuscate.
+- **cargo-slide** — encrypted presentation runtime with anti-dump and anti-debug layers. The security framework is defense-in-depth, not a guarantee against a party controlling the presentation machine.
+
+Vulnerabilities in these projects are still handled through this policy. When reporting, describe the defensive impact (for example, a bypass of a protection layer or an integrity check) so we can assess it correctly.
+
+## 7. Supply Chain & Release Integrity
+
+- **OpenSSF supply-chain standards** — repositories follow OpenSSF supply-chain security practices (OpenSSF Best Practices, OpenSSF Scorecard, dependency and advisory hygiene).
+- **Continuous security scanning** — GitHub Apps report on every repository: **CodeQL** (semantic code analysis), **GitGuardian Security Checks** (secret scanning), **Codacy Static Code Analysis**, **CodeFactor**, and **CodeScene Code Health Review**, alongside **Renovate** for dependency updates. These are installed as GitHub Apps rather than repository workflow files.
+- **Triage automation and AI review** — **Sugie**, our own triage bot, routes issues and pull requests; AI review is being introduced experimentally as an advisory signal. Neither makes security decisions: confirmed findings and remediation decisions are handled by human maintainers.
+- **Signed commits and DCO** — commits are signed where configured; every commit carries a human `Signed-off-by` trailer (see [Contributor Policy](/policies/contributor-policy)).
+- **Release verification** — installers and release archives publish SHA-256 checksums; Aevia installers verify GitHub release attestations when an authenticated `gh` supports `gh release verify-asset`.
+- **Registry signing** — Aevia package publication uses signed statements (OpenPGP subkeys or SSH Ed25519/SSHSIG) bound to package name, version, and archive digest, with an append-only transparency log.
+- **Automated dependency updates** — Renovate is configured across repositories; dependency and toolchain updates go through CI.
+- **Testing & verification** — Miri for `unsafe` code, Loom for concurrency models, fuzzing targets (including bounded `.aevi` cache decoding), property tests, cross-version compatibility suites, and OpenSSF Best Practices / Scorecard tracking.
+- **Advisories** — published through GitHub Security Advisories and the [advisory-db](https://github.com/Apich-Organization/advisory-db) repository.
+- **Permanent archival** — major releases are archived via Software Heritage and assigned Zenodo/Figshare DOIs.
+
+## 8. Organization Member Security Baseline
+
+These requirements are **mandatory for Apich Organization members** and **recommended for contributors** as guidance for their own environments. They are reproduced from the project `SECURITY.md` files.
+
+### 8.1 Workstations & Operating Environment
+
+- **Recommended OS**: Fedora KDE Plasma Desktop (cargo-slide members may also use Qubes OS).
+- **Disk encryption**: LUKS full-disk encryption enabled by default on managed workstations.
+- **Endpoint monitoring**: Wazuh agent reporting to the organization's Wazuh server (dashboard, manager, indexer).
+- **Hardening & auditing**: SELinux in `Enforcing` mode, firewalld, Lynis.
+- **Threat scanning**: ClamAV, rkhunter, chkrootkit.
+- **System integrity**: AIDE, unhide.
+- **Network scanning**: daily Nmap inventory scan of the local network (for example `192.168.1.0/24`), with the vulnerability scanner Greenbone Community Edition available.
+- **Kernel/network hardening**: apply the published sysctl baseline (reverse-path filtering, SYN cookies, ASLR, `yama.ptrace_scope = 1`, restricted dmesg/BPF, core-dump suppression).
+
+### 8.2 Identity & Access
+
+- **Hardware-backed 2FA**: YubiKey-backed authentication is mandatory for organization accounts and SSH access; FIDO2/passkey or PIN is required where offered.
+- **No direct root logins or root SSH access**; use sudo with individual accounts.
+- **Secrets**: never commit credentials, tokens, or private keys; report a leaked secret to [security@apich.org](mailto:security@apich.org) immediately.
+
+### 8.3 Development Practices
+
+- Review dependencies before adding them; prefer minimal dependencies, especially in `virtue` and `ensia`.
+- Run the project's tests, linters, Miri/Loom/fuzz checks where applicable before submitting.
+- Treat untrusted input (files, archives, network data, package archives, caches) as hostile: validate lengths, offsets, and allocation bounds.
+- For `plugin-cdylib` (rssn) and dynamic plugins, load only trusted shared libraries.
+
+## 9. Contact
+
+| Purpose | Address |
+| --- | --- |
+| Vulnerability reports | [security@apich.org](mailto:security@apich.org) |
+| General security questions | [security@apich.org](mailto:security@apich.org) |
+| Code of Conduct / abuse | [admin@apich.org](mailto:admin@apich.org) |
+| General inquiries | [info@apich.org](mailto:info@apich.org) |
+
+<CardGroup cols={2}>
+  <Card title="Contributor Policy" icon="scale-balanced" href="/policies/contributor-policy">
+    Licensing, DCO, workflow, project standards, and AI-assisted development policy.
+  </Card>
+  <Card title="Code of Conduct" icon="handshake" href="/policies/code-of-conduct">
+    Expected behavior, reporting, and enforcement.
+  </Card>
+  <Card title="Security & Releases Guide" icon="shield-halved" href="/guides/security-and-releases">
+    PGP details, dual-use review, and MSRV/release standards.
+  </Card>
+  <Card title="Community & Support" icon="comments" href="/guides/community-and-support">
+    Public channels and direct contacts.
+  </Card>
+</CardGroup>

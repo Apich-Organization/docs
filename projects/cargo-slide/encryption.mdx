@@ -1,0 +1,89 @@
+---
+title: "cargo-slide Encryption & Presentation Security"
+description: "Defense-in-depth protection for cargo-slide decks: YubiKey PIV tokens, passphrase/BIP-39 keystores, zero-disk unpacking, anti-debug, zeroization, and protected WASM deployment."
+---
+
+`cargo-slide` includes an end-to-end security framework for presenting confidential decks in untrusted or multi-tenant environments: static cryptographic packaging, source-level key-stream obfuscation, zero-disk RAM unpacking, cross-platform anti-dump, active anti-debug verification, and lifecycle-wide ephemeral zeroization.
+
+<Warning>
+  Deck encryption protects presentations at rest and during playback against casual inspection and common memory-dump tooling. It is not a substitute for physical control of a machine you do not trust. Treat the runtime as defense-in-depth, not as a hardware DRM guarantee.
+</Warning>
+
+## Authentication Modes
+
+### Hardware PIV Token (YubiKey / Smartcard)
+
+- Binds presentation decryption to an on-card private key in the **`9d` Key Management slot**.
+- Verifies SHA3-512 integrity digests with an on-card signature from the **`9c` Digital Signature slot**.
+- Requires physical token presence and PIN authentication for each protected operation.
+
+### Software Dual-Key Keystore (Passphrase / BIP-39 Mnemonic)
+
+- Packages an asymmetric **P-256** recipient and signing key pair inside an encrypted keystore protected by **AES-256-GCM**.
+- Session keys are derived with **PBKDF2-HMAC-SHA512 (600,000 iterations)** and **HKDF-SHA256** from a passphrase (with complexity validation: at least 10 characters and 3+ character classes) or a configurable 12/24-word BIP-39 recovery mnemonic (`--mnemonic-words 12|24`).
+
+```bash
+# Hardware PIV token mode
+cargo slide pack slides.typ --encrypt
+
+# Software passphrase mode (complexity enforced)
+cargo slide pack slides.typ --encrypt --auth passphrase
+
+# BIP-39 recovery mnemonic mode
+cargo slide pack slides.typ --encrypt --auth mnemonic --mnemonic-words 12
+
+# Encrypted standalone executable
+cargo slide build slides.typ --format binary --encrypt --auth passphrase
+
+# Protected web deployment with TTL session tokens
+cargo slide serve --encrypt --auth passphrase --token-ttl 86400
+cargo slide export --format wasm --encrypt --auth mnemonic -o dist-web/
+```
+
+## Defense-in-Depth Layers
+
+| Layer | Mechanism |
+| --- | --- |
+| **Static packaging** | Authenticated encryption of the archive/executable with integrity digests verified at load |
+| **Source obfuscation** | Sensitive format constants and magic identifiers are obfuscated at compile time via 64-bit LCG key-stream macros (`obf_str!` / `obf_bytes!`), leaving no plaintext fingerprints in `.rodata`; temporary buffers are scrubbed via `Zeroizing` |
+| **Zero-disk unpacking** | Decks are decrypted and decompressed strictly in RAM (`MemoryAssetStore`) and never written to physical disk |
+| **RAM locking** | Decrypted buffers are locked with POSIX `mlock` or Windows `VirtualLock` to prevent pagefile/swap leakage |
+| **Anti-dump** | Windows `SetErrorMode` suppresses crash minidumps; Linux sets `RLIMIT_CORE = 0`, `PR_SET_DUMPABLE = 0`, and denies `PR_SET_PTRACER` (`/proc/$PID/mem` and ptrace attach); Windows mitigation policies block hook injection (`ProcessExtensionPointDisablePolicy`) and dynamic code (`ProcessDynamicCodePolicy`); macOS uses `PT_DENY_ATTACH` |
+| **Active anti-debug** | Periodic integrity checks on Windows (`IsDebuggerPresent` + `CheckRemoteDebuggerPresent`) and Linux (`TracerPid`); the player aborts on detecting attached debuggers or memory inspection tools |
+| **Zeroization** | `Zeroize` is implemented across `SlideDeck`, `Slide`, `Hotspot`, `StepFragment`, decompressed buffers, and cryptographic keys; `SlideApp` and `SlidePlayer` `Drop` guards scrub plaintext and assets on exit or abnormal termination |
+| **Credential handling** | PIN, passphrase, and mnemonic inputs are masked in terminal prompts and native GUI dialogs; failures prompt re-entry (up to 3 attempts); secret comparisons are constant-time |
+
+## Editor & Web Integration
+
+- **`slide-editor`** opens, edits, and saves encrypted `.slide` presentations with graphical credential prompts. The Export modal packages with passphrase, 12/24-word BIP-39 mnemonic, or YubiKey PIV in one click.
+- **Protected WebAssembly deployment** (`--format wasm --encrypt`): decks compile into an encrypted envelope. Visitors authenticate in-browser with a passphrase or mnemonic, which decrypts the presentation in pure Rust WebAssembly and caches a scoped session token in `sessionStorage` with a configurable TTL (`--token-ttl <seconds>`, default 24 hours). Plaintext decks never sit unprotected on static hosting.
+
+## Presenter Tooling Relevant to Confidential Decks
+
+- **4-brush whiteboard** (`Pen`, `Highlighter` with multiply blend, `Neon` dual-layer halo, directional `Arrow`), 14-color palette, stroke widths, undo, per-slide clear.
+- **Laser pointer** with animated decay trail (`L`).
+- **Audio engine**: background music, looping, crossfades, master volume, self-dismissing on-screen toasts.
+- **Video playback**: video cards delegate to `mpv`, `ffplay`, or the default player in a detached non-blocking window.
+
+See the [CLI & delivery guide](/projects/cargo-slide/cli-and-delivery#presenter-controls) for the full keyboard shortcut table.
+
+## Threat Model Notes
+
+- The obfuscation and anti-analysis layers raise the cost of static inspection and casual runtime dumping; they are explicitly documented as raising cost, not claiming unbreakability.
+- Any party with control of the presentation machine, the decryption credentials, or the rendered output can still capture the content. Use dedicated hardware and short TTLs for high-sensitivity material.
+- Report suspected vulnerabilities privately to [security@apich.org](mailto:security@apich.org); see the [Security Policy](/policies/security-policy).
+
+<CardGroup cols={2}>
+  <Card title="Authoring Guide" icon="pen-ruler" href="/projects/cargo-slide/authoring">
+    Typst authoring, charts, and the WYSIWYG editor.
+  </Card>
+  <Card title="CLI & Delivery" icon="terminal" href="/projects/cargo-slide/cli-and-delivery">
+    Commands, formats, cross-compilation, and viewer shortcuts.
+  </Card>
+  <Card title="cargo-slide SECURITY.md" icon="book" href="https://github.com/Apich-Organization/cargo-slide/blob/main/SECURITY.md">
+    Vulnerability reporting and developer security baseline.
+  </Card>
+  <Card title="cargo-slide Overview" icon="globe" href="/projects/cargo-slide">
+    Back to the project overview.
+  </Card>
+</CardGroup>

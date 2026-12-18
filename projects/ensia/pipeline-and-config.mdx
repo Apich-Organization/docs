@@ -1,0 +1,241 @@
+---
+title: "ensia Pipeline, Presets & Configuration"
+description: "The 12-stage cascading pipeline, low/mid/high/max presets, ensia.toml schema, regex policy overrides, Clang/Rust integration, and building Ensia from source."
+---
+
+Ensia schedules its 15 passes in a **12-stage non-linear cascade**: each stage consumes the obfuscated output of earlier stages, so later passes transform already-transformed code.
+
+## The 12-Stage Cascade
+
+```text
+ 1. AntiHooking & AntiClassDump   Entry prologue guard, scattered in-flight auditing, embedded
+                                   integrity self-check, direct syscalls, T_env tokens, ObjC metadata
+ 2. FunctionWrapper               Polymorphic proxy trampolines around entry points
+ 3. FunctionCallObfuscate (FCO)   Runtime dlopen/dlsym or GetProcAddress resolution
+ 4. AntiDebugging                 Raw syscall TracerPid, prctl anti-attach, DR0-7, TF/RDTSC probes
+ 5. StringEncryption              GF(2^8) stubs + volatile exit zeroizers
+ 6. ConstantEncryption (Phase 1)  Encrypts original programmer literals before CFG transforms
+ 7. Per-Function Transformation Loop:
+    7a. Substitution              Arithmetic expansions
+    7b. MBA Obfuscation           Multivariate non-linear boolean-arithmetic + barriers
+    7c. Split Basic Blocks        Slices blocks, cutting MBA expressions across blocks
+    7d. Bogus Control Flow        Opaque hardware predicates, cloned loops
+    7e. Chaos State Machine       Logistic-map quadratic chaotic dispatch
+    7f. Classic Flattening        Branchless CFF fallback for functions skipped by CSM
+    7g. Vector Obfuscation        Lifts remaining scalar logic and dispatch state to SIMD
+ 8. ConstantEncryption (Phase 2)  Encrypts state constants and jump keys from BCF/CSM/CFF
+ 9. IndirectBranch                Knuth multiplicative hashing into encrypted jump tables
+10. Cleanup Markers               Erases temporary ensia_* sentinel declarations
+11. FeatureElimination            Strips DWARF, anonymizes TU path, clears COMDATs, scrambles symbols
+12. LTO Evasion                   Stamps Attribute::OptimizeNone and Attribute::NoInline
+```
+
+## Presets
+
+| Preset | Flag / Env | Included passes | Recommended for |
+| --- | --- | --- | --- |
+| **`low`** | `-enable-lowobf` / `ENSIA_PRESET=low` | Sub + MBA + Split + BCF + StrEnc + ConstEnc. Minimal code bloat, fast compile | Debugging, rapid testing, performance-critical modules |
+| **`mid`** (recommended) | `-enable-medobf` / `ENSIA_PRESET=mid` | Sub + MBA + Split + BCF + ConstEnc + StrEnc + Flatten + Vec + IndirBranch. Balanced protection | Production releases, commercial SDKs, game protection |
+| **`high`** | `-enable-highobf` / `ENSIA_PRESET=high` | All passes at high intensity. CSM preferred over Flatten, Feistel tier active, AntiHook, AntiDebug, FCO, FunctionWrapper | Core financial assets, licensing engines, critical algorithms |
+| **`max`** | `-enable-maxobf` / `ENSIA_PRESET=max` | All passes at maximum intensity: BCF prob=100 loop=3, CSM nested 2-level dispatch, Vec 512-bit, ConstEnc kshare=6 + Feistel, FW 3 rounds, violent exit | Red-team deliverables, stress-testing toolchains |
+
+Additional named presets accepted by `[global].preset`: `csm_vec`, `csm_only`, `vec_only`.
+
+## Structured Configuration (`ensia.toml`)
+
+Search order: `-mllvm -ensia-config=<path>` → `ENSIA_CONFIG=<path>` → `./ensia.toml`.
+
+```toml
+[global]
+preset = "mid"            # low | mid | high | max | csm_vec | csm_only | vec_only
+# seed = "0xDEADBEEF"     # deterministic PRNG seed; omitted or 0 = cryptographic per-compile seed
+verbose = false           # per-pass metrics to stderr
+trace = false             # pass execution trace
+demangle_names = true
+
+[passes.bcf]
+enabled = true
+probability = 60          # % of basic blocks selected
+iterations = 1            # expansion passes per block (1-5)
+complexity = 4            # opaque predicate complexity (1-10)
+entropy_chain = true      # chain CPUID / RDTSC / CNTPCT with runtime state
+junk_asm = true
+nested = false
+create_func = false
+
+[passes.mba]
+enabled = true
+probability = 50
+layers = 2                # recursive non-linear polynomial layers (1-3)
+heuristic = true          # zero-noise identity verification
+
+[passes.split_blocks]
+enabled = true
+splits = 3                # slice points per eligible block (1-10)
+stack_confusion = true
+
+[passes.string_encryption]
+enabled = true
+probability = 100
+anti_dump = true
+force_content = [".*secret.*", ".*token.*", ".*key.*", ".*password.*"]
+skip_content = ["^%[0-9]*[a-zA-Z]$", "^PASS$", "^FAIL$"]
+
+[passes.constant_encryption]
+enabled = true
+iterations = 1            # encryption rounds (1-3)
+share_count = 3           # bivariate MBA additive split shares (2-8)
+feistel = true            # 4-round non-linear Feistel network
+substitute_xor = true
+force_value = ["^0x9E3779B9$", "^0x5F3759DF$", "^0xDEADBEEF$"]
+skip_value = ["^0x0$", "^0x1$"]
+
+[passes.chaos_state_machine]
+enabled = true
+warmup = 128              # discarded Q16 logistic-map transient iterations
+nested_dispatch = false   # hierarchical 2-level dispatch clusters
+max_blocks = 5000         # fall back to classic CFF above this CFG size
+
+[passes.vector_obfuscation]
+enabled = true
+probability = 40
+width = 128               # 128 (SSE/NEON) | 256 (AVX2) | 512 (AVX-512)
+shuffle = true
+lift_comparisons = true
+
+[passes.indirect_branch]
+enabled = true
+use_stack = true          # allocate jump tables on the stack frame
+enc_jump_target = true    # Knuth multiplicative modular-inverse encoding
+
+[passes.function_wrapper]
+enabled = false
+probability = 50
+times = 1                 # wrapper recursion depth (1-3)
+
+[passes.function_call_obfuscate]
+enabled = false
+flag = 0
+symbol_config_path = ""
+
+[passes.anti_hooking]
+enabled = true
+inline_x86 = true
+inline_aarch64 = true
+inline_win = true
+objc_runtime = false
+antirebind = true
+direct_syscall = true
+check_integrity = true
+
+[passes.anti_debugging]
+enabled = true
+probability = 80
+
+[passes.anti_class_dump]
+enabled = false           # Objective-C / Swift Mach-O only (macOS / iOS)
+```
+
+### Granular Policy Overrides
+
+`[[policy]]` rules are evaluated in order; the first matching rule wins. Both `module_regex` and `function_regex` are ECMAScript regexes matched against source module path and symbol name.
+
+```toml
+# Cryptographic primitives: maximum hardening
+[[policy]]
+module_regex = ".*(crypto|cipher|signature).*"
+function_regex = ".*(encrypt|decrypt|sign|verify|hash).*"
+preset = "high"
+passes.chaos_state_machine.enabled = true
+passes.chaos_state_machine.nested_dispatch = true
+passes.constant_encryption.feistel = true
+passes.constant_encryption.share_count = 4
+passes.mba.layers = 3
+passes.vector_obfuscation.width = 256
+passes.anti_debugging.probability = 100
+passes.anti_hooking.direct_syscall = true
+
+# Performance-critical loops: minimal overhead
+[[policy]]
+module_regex = ".*"
+function_regex = "^(main|fast_path_.*|inner_loop_.*)$"
+passes.bcf.enabled = false
+passes.chaos_state_machine.enabled = false
+passes.flattening.enabled = false
+passes.indirect_branch.enabled = false
+passes.function_wrapper.enabled = false
+```
+
+## Integration
+
+### Clang / Clang++
+
+```bash
+# 1. Auto-discover ./ensia.toml
+clang -fpass-plugin=/path/to/libEnsia.so -O2 main.c -o main
+
+# 2. Explicit config
+ENSIA_CONFIG=/path/to/ensia.toml clang -fpass-plugin=/path/to/libEnsia.so -O2 main.c -o main
+
+# 3. Quick preset
+ENSIA_PRESET=mid clang -fpass-plugin=/path/to/libEnsia.so -O2 main.c -o main
+
+# 4. Frontend plugin with -mllvm option parsing (Linux/macOS)
+clang -fpass-plugin=/path/to/libEnsia.so \
+  -Xclang -load -Xclang /path/to/libEnsia.so \
+  -mllvm -ensia-config=ensia.toml -O2 main.c -o main
+```
+
+<Note>
+  Passing `-mllvm -ensia`, `-mllvm -ensia-preset=...`, or `-mllvm -ensia-config=...` with `-fpass-plugin` alone can fail with `Unknown command line argument`: depending on the Clang version, `-fpass-plugin` may load after `llvm::cl::ParseCommandLineOptions` runs, and on Windows `Ensia.dll` links `LLVMSupport` separately from `clang.exe`. With `-fpass-plugin` alone (or on Windows), configure Ensia via `ENSIA_CONFIG=`, `ENSIA_PRESET=`, `ENSIA=1`, or `./ensia.toml`. To use `-mllvm` flags on Linux/macOS, also pass `-Xclang -load -Xclang /path/to/libEnsia.so`.
+</Note>
+
+### Rust (`cargo` / `rustc`)
+
+```bash
+ENSIA_CONFIG=ensia.toml RUSTC_BOOTSTRAP=1 \
+RUSTFLAGS="-Z llvm-plugins=/path/to/libEnsia_rust.so -C passes=ensia" \
+cargo build --release
+```
+
+## Building from Source
+
+Requirements: CMake 3.20+, Ninja or Make, LLVM & Clang 21, 22, or 23, and optionally Rust for `libEnsia_rust.so` and the web components.
+
+```bash
+git clone https://github.com/Apich-Organization/ensia.git
+cd ensia
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j$(nproc)
+```
+
+Outputs: `build/obfuscation/libEnsia.so` (Clang plugin) and `build/obfuscation/libEnsia_rust.so` (Rustc plugin).
+
+Windows (MSVC / `clang-cl`):
+
+```cmd
+mkdir build && cd build
+cmake .. -G Ninja -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="C:/path/to/llvm/lib/cmake/llvm"
+ninja Ensia
+```
+
+Automated verification suite:
+
+```bash
+bash test/run_obf_tests.sh
+```
+
+<CardGroup cols={2}>
+  <Card title="Pass Suite" icon="shield-halved" href="/projects/ensia/passes">
+    Mechanisms of all 15 passes and how they interlock.
+  </Card>
+  <Card title="Evaluation, CTF & Ethics" icon="chart-line" href="/projects/ensia/evaluation-and-ctf">
+    Benchmark results, crackme challenge, and dual-use policy.
+  </Card>
+  <Card title="Configuration Template" icon="book" href="https://github.com/Apich-Organization/ensia/blob/main/ensia.toml.example">
+    The full annotated `ensia.toml.example` in the repository.
+  </Card>
+  <Card title="ensia Overview" icon="globe" href="/projects/ensia">
+    Back to the project overview.
+  </Card>
+</CardGroup>

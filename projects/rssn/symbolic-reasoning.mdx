@@ -1,0 +1,118 @@
+---
+title: "rssn Symbolic Reasoning & Certified Integration"
+description: "Scoped premises, proof replay, polynomial sum-of-squares facts, conditional rewrites, integration decisions, and measure-interchange certificates in rssn."
+---
+
+`rssn` does not only rewrite expressions — it records *why* a rewrite is valid. The **Conditional E-Graph (`CERG`)** and the **Trusted Proof Kernel (`TPK`)** are fused into normal `Session::compute`, so assumptions, polynomial signs, and theorem instances unlock rewrites and leave a replayable proof trace.
+
+## Scoped Premises and Deduction Contexts
+
+`deduction::Context` holds exact-real premises, scalar domain declarations, and analytic declarations. `Config::assume` contributes declarations with explicit sources to that context. A separate checker reconstructs bounded propositional coverage, checks analytic implications, and replays the arithmetic and domain certificates. A `Session` installs the context in its private request graph and includes it in the answer cache key.
+
+```rust
+use std::sync::Arc;
+use rssn::api::*;
+use rssn::deduction::{Context, Predicate};
+
+let ctx = Context::default()
+    .with_real("x")
+    .with_real("y")
+    .assuming_predicate(Predicate::Custom {
+        name: Arc::from("C2Binary"),
+        args: vec![Arc::from("K")],
+    });
+let s = Session::new();
+let cfg = Config::new().with_deduction(ctx);
+
+// Schwarz symmetry cancels mixed partial derivatives automatically.
+let expr = s.parse("diff(diff(K(x, y), y), x) - diff(diff(K(x, y), x), y)").unwrap();
+assert_eq!(s.compute(expr, &cfg).unwrap().term.to_string().trim(), "0");
+```
+
+- `Session::compute_with_support` traces the chosen result back to its concrete source: the premises used in each derivation and the finite real inputs required by the original syntax. An incomplete trace carries the full request scope.
+- Scope-sensitive definitions are exposed before the graph assigns fresh identities to shadowing binders.
+- Operators such as differentiation and Taylor expansion declare the coordinates they vary; the request keeps domain declarations and projects pointwise premises onto the independent coordinates.
+
+## Default-Compute Integration (CERG + TPK)
+
+```mermaid
+flowchart LR
+    Graph["Graph (E-Graph + Prop Co-Graph)"] -->|"derive_facts + SOS + Gram"| Facts["Revision-Cached Facts"]
+    Facts -->|"propagate_props"| CoGraph["Prop True/False Co-Graph"]
+    Ctx["deduction::Context + DecisionCache"] -->|"decide_predicate"| CoGraph
+    CoGraph -->|"try_case_merge"| Cond["Conditional Kernels (exact_ite / guarded)"]
+    CoGraph -->|"unlocks guarded rewrites"| Rules["Conditional Rules (abs, sqrt, atan, ln)"]
+    Ctx -->|"interchange kernels"| Interchange["DifferentiateIntegral · Schwarz · LimitIntegral"]
+    Interchange --> TPK["Proof Trace DAG (propose_judgment)"]
+    Rules -->|"PolySignChecker (SOS/CAD)"| TPK
+```
+
+- **Polynomial SOS fact inference** (`graph/deduction.rs`, `graph/facts.rs`): `Graph::derive_facts` runs bounded diagonal and sparse Gram sum-of-squares search on polynomial e-nodes whose leaves are known real, caching `POSITIVE` / `NONNEGATIVE` / `NEGATIVE` / `NONPOSITIVE` facts per graph revision so conditional rewrites (`abs`, `sqrt`, `atan`, `ln`) fire automatically.
+- **Co-graph and branch case-merge**: `propagate_props` incrementally bridges `deduction::Context` into the `Prop` co-graph; `Conditional` invokes `try_case_merge` to collapse `exact_ite` / `guarded` whenever the guard is decided or both arms share an e-class.
+- **Default interchange kernels** (`rules/calculus/interchange.rs`): `DifferentiateIntegral` (fixed-interval and `ImproperLeibnizCertificate`), `SchwarzSymmetry` (lexical-order mixed-partial canonicalization), and `LimitIntegralInterchange` (MCT/DCT) run in `Tier::Reduce`. `SchwarzSymmetry` and `LimitIntegralInterchange` implement `CertifiedKernel` and install through `Installer::certified_kernel` (`CertifiedKernelBridge`), which verifies `Judgment`s and records certified proof-trace edges.
+- **Unified Risch–Trager–Bronstein tower**: `rules/calculus/risch/` and `trager/` share `TowerCache`, small-matrix `rref_small` / modular Dixon lifting, `SpecialResidualRegistry`, and `Session::diagnose_integral`.
+
+## Checked Integration Decisions
+
+The ordinary symbolic entry point uses fast paths and may discard candidates through compatibility heuristics. For a checked decision, call `Session::analyze_integral` or `Session::analyze_elementary_integral` with the integrand and variable as separate terms:
+
+| Decision | Meaning |
+| --- | --- |
+| `Solved` | The solver verified the primitive's derivative within the reported fragment |
+| `Partial` | The solver verified the primitive part and retained the exact residual |
+| `ProvenObstruction` | The certificate rules out the elementary primitive in the reported scope; replay it with `Session::check_integration_obstruction` |
+| `Unknown` | Algorithms or configured work limits left the problem open |
+
+Admitted layers share arithmetic, differentiation, branch checks, and exact change of basis: primitive, exponential, tangent, and algebraic layers, verified finite algebraic constant embeddings, and several classes of Trager divisor and residue reductions. Registered special-function rules can construct a checked primitive for a supported residual. General singular relative curves, relative models with multiple unconstrained special places, and differential equations without verified complete bounds can remain open.
+
+```python
+import rssn
+
+s = rssn.Session()
+request = s.parse("integral(x*exp(atan(x))/(1+x^2)^(3/2), x)")
+print(s.compute(request).text)  # (x - 1)*exp(atan(x)) / (2*sqrt(1 + x^2))
+```
+
+The implementation also covers selected products of Airy, Bessel, and polylogarithmic functions, cyclotomic factors in rational integrands, exact Abelian reduction on quadratic differential fields (`Session::reduce_abelian`), and creative telescoping over rational shift ratios (Zeilberger).
+
+## Interchange, Convergence & Measure Certificates
+
+`Session::explain_integral_interchange`, `Session::explain_series_interchange`, and `Session::check_interchange` expose the same matchers and theorem checkers that the default-compute kernels use.
+
+- **Differentiation under the integral sign** requires an open parameter neighbourhood containing the point in question; point premises can establish membership. The proof checks the integrand separately on that neighbourhood.
+- **Series interchange** uses continuity, a uniform geometric majorant, and certified endpoint containment. For an alternating series the proof checks the absolute ratio and requires a nonzero ratio when a negative power occurs.
+- **Fubini and Tonelli** check finite products of interval measures. `lebesgue_integral` and `counting_integral` preserve extended-real semantics and distinguish continuous variables from integer axes. Tonelli checks joint Borel measurability and nonnegativity; signed Fubini uses finite-product boundedness, a declared absolute integrability premise, or a replayed absolute-convergence comparison.
+- **Convergence** covers a finite core, real or integer tails, and supported singular finite endpoints. One-dimensional signed convergence uses Dirichlet and Abel certificates for supported oscillatory integrands. Ordinary convergence, conditional convergence, absolute divergence, and ordinary divergence have separate conclusions.
+
+The composed-theorem diagnostics report the failed domain or regularity prerequisite rather than a bare `false`.
+
+## Scoped Matching, Branching & Concrete Claims
+
+`ScopedPattern::match_term` checks which binding positions a capture may use. Each symbolic `exact_ite` arm imports its syntax into an isolated graph with the appropriate premise; extraction keeps the arm under its guard.
+
+- `ite` evaluates a numeric selector with binary64 arithmetic.
+- `exact_ite` evaluates a proposition in the exact-real model.
+- `guarded` uses its original expression when the proposition is unknown.
+
+Numeric evaluation visits only the selected arm. A `guarded` refinement chooses its candidate when exact evaluation establishes the guard at the given bindings; otherwise the scheduler and evaluator use the original term. Condition checks evaluate finite binary64 bindings as exact rationals.
+
+## Exact Solving, Limits & Budgets
+
+- **Gröbner and sparse linear algebra**: `f4_basis_with_stats_in` and `f5_basis_with_stats_in` return `(Option<Vec<GPoly>>, stats)`; stopped runs keep their counters. Sparse symbolic determinants use modular methods, Dixon lifting, and Wiedemann.
+- **Expansion and allocation limits**: series expansion, CAD projection, and Gröbner computations take explicit budgets; exhaustion yields an unresolved or partial result, never a false proof.
+- **Reading symbolic results**: `Answer` reports the extracted term, `reduced`, numeric value (when requested), inferred dimension, diagnostics, and any proof support. `Session::explain` re-runs a declined call under the diagnostic collector.
+
+<CardGroup cols={2}>
+  <Card title="Architecture" icon="diagram-project" href="/projects/rssn/architecture">
+    E-graph engine, rule sets, sessions, and module map.
+  </Card>
+  <Card title="Numerics & Backends" icon="microchip" href="/projects/rssn/numerics-and-backends">
+    Numerical contracts, execution backends, and device acceleration.
+  </Card>
+  <Card title="Symbolic Reasoning Guide" icon="book" href="https://github.com/Apich-Organization/rssn/blob/main/docs/SYMBOLIC_REASONING.md">
+    Runnable examples for proofs, interchange, sparse matrices, and special functions.
+  </Card>
+  <Card title="RSSN README" icon="globe" href="/projects/rssn">
+    Back to the project overview.
+  </Card>
+</CardGroup>

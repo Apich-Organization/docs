@@ -1,0 +1,145 @@
+---
+title: "cargo-slide CLI、交付格式与查看器"
+description: "安装 cargo-slide，构建独立二进制或 .slide 归档，导出 WASM/PDF/SVG，交叉编译四个目标，并使用带演讲快捷键的通用 slide-viewer。"
+---
+
+## 前置条件
+
+1. **Rust 1.80+**（推荐最新稳定版），通过 [rustup.rs](https://rustup.rs/) 安装。
+2. `PATH` 中可用的 **Typst CLI**（`cargo install --locked typst-cli`、`brew install typst` 或 Linux 软件包）。
+3. 可选：`mpv` 或 `ffplay` 用于视频卡片播放。
+
+```bash
+cargo install --path crates/cargo-slide
+cargo install --path crates/slide-viewer
+slide-viewer install        # 注册操作系统文件关联
+```
+
+## 三种交付格式
+
+| 范式 | 典型用途 | 格式与大小 | 运行时依赖 |
+| --- | --- | --- | --- |
+| **独立二进制** | 可信机器上的正式演讲 | 单个可执行文件（约 14–15 MB） | 无（完全自包含） |
+| **通用 `.slide` 归档** | 邮件、聊天或 U 盘分享 | LZMA2 归档（约 1 MB） | 由 `slide-viewer` 播放 |
+| **WebAssembly CSR** | 在线演讲与网页嵌入 | 静态 HTML/WASM 包（零内联 JS） | 任意现代浏览器 |
+
+## CLI 工作流
+
+```bash
+cargo slide init my-talk
+cd my-talk
+
+cargo slide edit                    # 带实时预览的所见即所得桌面编辑器
+cargo slide run                     # 60 FPS 原生播放器
+cargo slide dev                     # 监视并热重载的开发模式
+cargo slide check                   # 健康审计：密度、资源、节奏
+
+cargo slide build                   # 自包含单文件二进制（约 14 MB）
+cargo slide pack -o talk.slide      # 压缩 .slide 归档（约 1 MB，LZMA2）
+cargo slide export --format wasm -o dist-web/
+cargo slide export --format pdf -o talk.pdf
+cargo slide export --format svg -o exported-svgs/
+cargo slide serve --open            # 用内置静态服务器本地托管 WASM
+```
+
+### 交叉编译
+
+交叉编译已内置（Windows 目标使用轻量 Zig 工具链），无需外部脚本：
+
+```bash
+cargo slide cross --target all          # linux-x86_64、linux-aarch64、windows-x86_64、windows-aarch64
+cargo slide cross --target windows-x86_64
+cargo slide cross --target linux-aarch64
+cargo slide cross slides.typ --target all   # 独立运行器输出到 ./dist/
+```
+
+别名：`cargo slide dist --target all`、`cargo slide build slides.typ --all-targets`。
+
+### 命令参考
+
+| 命令 | 用途 |
+| --- | --- |
+| `init` / `new` | 生成五文件项目（可选 `--rust` 动画 trait） |
+| `edit` | 启动多窗口所见即所得 `slide-editor` |
+| `run` / `dev` | 60 FPS 原生播放，或监视并实时重编译 |
+| `check` / `stats` / `info` / `doctor` | 审计演示健康、打印统计、检查归档、诊断工具链 |
+| `build` | 编译独立可执行文件（默认 `--format binary`；支持 `--all-targets`） |
+| `pack` / `unpack` | 创建或解包 LZMA2 `.slide` 归档（可选加密） |
+| `export` | 输出 `pdf`、`svg`、`wasm` 或 `binary` |
+| `serve` | 本地托管 WASM 演示（加密时带 TTL 会话令牌） |
+| `cross` / `dist` | 交叉编译目标或独立运行器到 `./dist/` |
+| `piv` | 检查或管理硬件 PIV 令牌操作 |
+
+## 通用查看器（`slide-viewer`）
+
+`slide-viewer` 是可调整大小的现代 GUI 启动器，支持真正全屏（`F` / `F11`）：
+
+- 自动检测本地演示，并内置 22 页参考展示。
+- 原生文件选择器（`O` / `Ctrl+O`）支持 `.slide`、`.typ` 与 `deck.json`。
+- 一键跨平台安装（`I` 键、`slide-viewer install` 或 `cargo slide install-viewer`），在 Linux（`.desktop`、MIME）、macOS（`.app` 包）与 Windows（注册表）注册文件关联。
+
+## 演讲者控制
+
+| 按键 / 操作 | 功能 |
+| --- | --- |
+| `Space` / `Enter` / `Right` / `Down` / 左键 | 前进到下一步或下一页 |
+| `Backspace` / `Left` / `Up` / 右键 | 后退 |
+| `PageDown` / `PageUp` | 整页前进或后退 |
+| `Home` / `End` | 首页或末页 |
+| 数字 + `Enter` | 跳转到指定页 |
+| `F11` / `F` / Dock `FULL` | 切换原生全屏 |
+| `L` / Dock `LSR` | 带衰减轨迹的激光笔 |
+| `P` / Dock `PEN` | 切换白板画笔 |
+| `T` | 切换笔刷模式：Pen、Highlighter、Neon、Arrow |
+| `[` / `]` | 笔刷宽度（2 / 4 / 8 / 14 px） |
+| `1`..`0` | 14 色快捷调色板 |
+| `U` / `Ctrl+Z` | 撤销上一笔 |
+| `C` / `X` / Dock `CLR` | 清除当前页标注 |
+| 鼠标滚轮 / `+` / `-` | 主音量（0–100%） |
+| `M` / Dock `VOL` | 静音 / 取消静音 |
+| `H` / `?` / Dock `HELP` | 快捷键帮助层 |
+| `O` / `Ctrl+O` | 打开演示文件选择器 |
+| `I` | 安装查看器到系统启动器 |
+| 点击图表 / 表格 | 打开 HUD 数据检查器 |
+| 点击视频卡片 | 启动外部播放器（`mpv`、`ffplay` 或默认） |
+| 点击超链接 | 打开 URL 或预览本地源码文本 |
+| `Esc` / `Q` | 关闭当前模态框 / 退出 |
+
+## 工作区结构
+
+| Crate | 职责 |
+| --- | --- |
+| `slide-core` | Typst 编译桥、SVG 解析、图表/SQL/DSL 引擎、LZMA2 打包与加密 |
+| `slide-player` | 原生 `tiny-skia` / `minifb` 运行时、13 种转场、白板、激光、音频混音（`rodio`）、反转储/反调试 |
+| `slide-editor` | GPUI 所见即所得实时预览编辑器，支持 `.typ` 文档与 `.slide` 包 |
+| `slide-viewer` | 带 GUI 启动器与系统文件关联的独立通用播放器 |
+| `slide-theme` | 内置主题、调色板、宽高比与 Typst 宏（`#slide`、`#step`、`#chart`） |
+| `slide-web` | 纯 Rust Leptos 0.7 CSR 播放器（严格零内联 JavaScript），支持客户端解密与 TTL `sessionStorage` 令牌 |
+| `cargo-slide` | 实现 `init`、`new`、`run`、`dev`、`edit`、`check`、`build`、`pack`、`export`、`serve`、`cross` 及辅助命令的 CLI |
+
+## 技术对比
+
+| 特性 | `cargo-slide` | Marp / Slidev | LaTeX Beamer |
+| --- | --- | --- | --- |
+| 主引擎 | 原生 Rust（`tiny-skia`）/ 纯 WASM | Web / Electron / Node.js | TeX / PDF 阅读器 |
+| 主要输出 | 单文件二进制 / `.slide` / WASM | HTML 包 / PDF / 应用 | 静态 PDF |
+| 排版 | Typst 原生矢量路径 | 浏览器 CSS / Web 字体 | LaTeX 原生字体 |
+| 数学质量 | Typst LaTeX 级公式 | KaTeX / MathJax | 原生 TeX 数学 |
+| 帧率 | 稳定 60 FPS | 可变（取决于 DOM/浏览器） | 静态（无转场） |
+| 演讲工具 | 四笔刷、激光轨迹、音频混音、SQL 检查器 | 依赖插件 | 依赖 PDF 阅读器 |
+| 依赖 | 输出二进制或 `.slide` 无依赖 | 浏览器或 Node 运行时 | PDF 查看器 |
+
+<CardGroup cols={2}>
+  <Card title="创作指南" icon="pen-ruler" href="/zh-Hans/projects/cargo-slide/authoring">
+    Typst 宏、SQL/DSL 图表、编辑器与健康检查。
+  </Card>
+  <Card title="加密与演讲工具" icon="lock" href="/zh-Hans/projects/cargo-slide/encryption">
+    PIV 令牌、口令/助记词密钥库、零磁盘解包与反调试。
+  </Card>
+  <Card title="GitHub README" icon="book" href="https://github.com/Apich-Organization/cargo-slide">
+    完整 CLI 示例与参考展示。
+  </Card>
+  <Card title="cargo-slide 概览" icon="globe" href="/zh-Hans/projects/cargo-slide">
+    返回项目概览。
+  </Card>
+</CardGroup>

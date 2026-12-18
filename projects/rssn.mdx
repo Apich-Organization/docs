@@ -96,3 +96,20 @@ s = rssn.Session()
 x = s.sym("x")
 print(s.compute(rssn.diff(rssn.sin(x) * rssn.cos(x), x)).text)  # cos(2*x)
 ```
+
+## Deep-Dive Guides
+
+<CardGroup cols={2}>
+  <Card title="Architecture: E-Graph Core & Sessions" icon="diagram-project" href="/projects/rssn/architecture">
+    Request pipeline, module map, rule sets, session isolation, caching, and arbitrary precision.
+  </Card>
+  <Card title="Symbolic Reasoning & Certified Integration" icon="scale-balanced" href="/projects/rssn/symbolic-reasoning">
+    Deduction contexts, CERG–TPK proof traces, SOS facts, integration decisions, and interchange certificates.
+  </Card>
+  <Card title="Numerics, Backends & Devices" icon="microchip" href="/projects/rssn/numerics-and-backends">
+    Numerical contracts, callback solvers, tape/JIT/LIR execution, wgpu precision, and simulation acceleration.
+  </Card>
+  <Card title="Embedding, Bindings & Building" icon="plug" href="/projects/rssn/embedding-and-building">
+    Kernel manifest, host callbacks, plugins, C ABI, four language bindings, and Bazel/Cargo targets.
+  </Card>
+</CardGroup>

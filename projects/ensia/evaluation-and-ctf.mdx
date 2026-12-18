@@ -1,0 +1,104 @@
+---
+title: "ensia Evaluation, Crackme Challenge & Ethics"
+description: "Benchmark results across 79 cryptographic targets, the official Ensia crackme challenge and scoring, dual-use ethics notice, and project lineage."
+---
+
+Ensia ships an evaluation harness, a published benchmark report, and a public crackme challenge used to measure reverse-engineering cost and invite external verification.
+
+## Benchmark Results
+
+The published report evaluates **79 cryptographic targets** with **Angr 9.3 + Z3 SMT solver on LLVM 22.1**, comparing baseline binaries against the `max` profile.
+
+| Metric | Average across targets | Impact on reverse engineering |
+| --- | --- | --- |
+| Binary code expansion | **53.96×** | Eliminates code signatures; raises disassembler memory overhead |
+| Basic block multiplier | **34.54×** | Shatters control flow and complicates AST recovery |
+| CFG edge transition explosion | **26.51×** | Defeats linear control-flow reconstruction |
+| Cyclomatic complexity expansion | **12.07×** | Breaks automatic decompilers |
+| SMT invariant-solving slowdown | **1108.86×** | MBA and Feistel expansion bog down Z3 queries |
+| Symbolic execution defeat rate | **60 / 79 (76.0%)** (40 timeout + 20 trapped) | SMT path saturation and anti-analysis traps eliminate automated solving |
+
+### Category Breakdown
+
+| Cryptographic category | Count | Avg size exp. | Avg BB exp. | Avg edge exp. | Avg cyclomatic exp. | SMT slowdown |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Asymmetric / PKC | 9 | 103.59× | 38.54× | 23.30× | 13.28× | 1250.66× |
+| Block cipher | 31 | 48.15× | 34.27× | 27.14× | 12.50× | 33.67× |
+| Hash / digest | 24 | 48.49× | 31.56× | 28.65× | 10.66× | 58.80× |
+| KDF / password | 2 | 64.14× | 29.86× | 26.70× | 12.34× | 1727.32× |
+| Lightweight / AEAD | 3 | 38.96× | 39.17× | 20.14× | 14.17× | 7159.67× |
+| MAC / authenticator | 3 | 55.64× | 42.39× | 29.43× | 13.81× | 8628.13× |
+| Post-quantum (PQC) | 2 | 5.57× | 33.75× | 8.66× | 13.00× | 8207.50× |
+| Stream cipher | 5 | 50.20× | 38.04× | 27.34× | 11.26× | 1331.08× |
+
+The full per-target table, harnesses, and reports live under `benchmark/` in the repository (`benchmark/results/BENCHMARK_REPORT.md`, `benchmark/eval_harness_1/`).
+
+## Official Crackme Competition
+
+A CTF-style crackme built with the `max` profile lives in `ctf/`. The binary and source are public; no official solution is provided. Anyone who solves it with clear, documented steps earns a reward and a permanent spot on the [security team page](https://apich.org/security/). Submit solutions to [security@apich.org](mailto:security@apich.org).
+
+### Ensia Secure Cryptographic Enclave
+
+- **Target**: `./challenge` (Linux x86_64), built with the `max` profile
+- **Total score**: 1000 points
+- **Structure**: four coupled cryptographic verification stages; the accumulator state from each stage feeds the next, and an incorrect input causes an avalanche shift in the keystream and memory zeroization.
+
+| Stage | Objective | Input format | Score |
+| --- | --- | --- | --- |
+| 1 | Activation key — GF(2^8) SPN permutation with dynamic S-box | `XXXX-XXXX-XXXX-XXXX` (16 alphanumeric chars) | 150 pts |
+| 2 | Calibration coordinates — coupled chaotic orbit over the Mersenne prime `2^31 − 1` | Four 32-bit unsigned integers, space-separated | 200 pts |
+| 3 | Feistel passphrase — 8-round balanced Feistel with dynamic S-box | 16-byte ASCII string | 200 pts |
+| 4 | Sealing token — sponge permutation network | 8-character hexadecimal string | 150 pts |
+| Final | Core enclave unlocked flag | Complete `ensia{...}` string | 300 pts |
+
+**Verification workflow**: run `./challenge`, recover each stage input, and confirm the output:
+
+```text
+[+] Enclave Unlocked! Verification Complete.
+[+] Flag: ensia{...}
+```
+
+The competition platform supports independent scoring for the raw keys recovered in Stages 1–4; submitting the decrypted `ensia{...}` grants the completion score. See `ctf/CHALLENGE_GUIDE.md` for the full guide.
+
+## Dual-Use Ethics Notice
+
+<Warning>
+  Ensia is a high-strength compiler obfuscation tool with defensive and offensive dual-use potential. Read `ETHICS.md` and `LEGAL.md` in the repository before use.
+</Warning>
+
+- **Intended purposes**: protecting intellectual property and proprietary algorithms, hardening applications against tampering, patching, and cracking, and advancing compiler-based security research.
+- **Prohibited uses**: malware or ransomware, surveillance software or tools designed to violate user privacy, and any software facilitating illegal activity.
+- **User responsibility**: users are solely responsible for the legal and ethical implications of binaries they obfuscate. The authors provide the tool "as is" and are not responsible if obfuscated software triggers antivirus or EDR false positives.
+- **Ethical stance**: the project does not claim outputs are "unbreakable"; it aims to raise the cost of analysis. Correctness comes first — an obfuscator that breaks the original program is useless.
+
+## License & Lineage
+
+Ensia is licensed under **AGPL-3.0**. It is a derivative work continuing the Hikari lineage:
+
+| Generation | Project | Maintainer / origin | License |
+| --- | --- | --- | --- |
+| Current | OLLVM-Next (Ensia) | Apich Organization (Xinyu Yang) | AGPL-3.0 |
+| Parent | Hikari-LLVM19 | PPKunOfficial | AGPL-3.0 |
+| Grandparent | Hikari-LLVM15 | NeHyci | AGPL-3.0 |
+| Root | Hikari | HikariObfuscator Team | AGPL-3.0 |
+
+All upstream copyright notices are retained; modifications are copyright © 2026 Xinyu Yang. Full details are in `LEGAL.md` and `ATTRIBUTIONS` files.
+
+## Sponsorship
+
+Sponsorships supporting open-source compiler security research are welcome through [Open Collective](https://opencollective.com/apich-organization); see `SPONSOR.md` for fund allocation and tiers.
+
+<CardGroup cols={2}>
+  <Card title="Pass Suite" icon="shield-halved" href="/projects/ensia/passes">
+    All 15 passes and their mechanisms.
+  </Card>
+  <Card title="Pipeline & Configuration" icon="sliders" href="/projects/ensia/pipeline-and-config">
+    The 12-stage cascade, presets, and `ensia.toml`.
+  </Card>
+  <Card title="Benchmark Report" icon="book" href="https://github.com/Apich-Organization/ensia/blob/main/benchmark/results/BENCHMARK_REPORT.md">
+    Full 79-target comparative data.
+  </Card>
+  <Card title="ensia Overview" icon="globe" href="/projects/ensia">
+    Back to the project overview.
+  </Card>
+</CardGroup>

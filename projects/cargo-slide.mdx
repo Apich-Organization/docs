@@ -87,3 +87,17 @@ cargo slide run           # 60 FPS native playback
 cargo slide pack --encrypt --auth passphrase -o talk.slide
 ```
 </CodeGroup>
+
+## Deep-Dive Guides
+
+<CardGroup cols={3}>
+  <Card title="Authoring Guide" icon="pen-ruler" href="/projects/cargo-slide/authoring">
+    Project layout, Typst macros, SQL/DSL charts, HUD inspector, editor, and health audits.
+  </Card>
+  <Card title="CLI & Delivery Formats" icon="terminal" href="/projects/cargo-slide/cli-and-delivery">
+    Standalone binaries, `.slide` archives, WASM/PDF/SVG export, viewer, and cross-compilation.
+  </Card>
+  <Card title="Encryption & Security" icon="lock" href="/projects/cargo-slide/encryption">
+    PIV tokens, passphrase/BIP-39 keystores, zero-disk unpacking, anti-debug, and protected WASM.
+  </Card>
+</CardGroup>

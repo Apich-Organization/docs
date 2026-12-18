@@ -1,0 +1,115 @@
+---
+title: "cargo-jit"
+description: "Experimental resident JIT toolchain for Rust: cargo jit check/build/run/test with a resident rustc, Cranelift backend, in-memory metadata, and incremental test selection. Mostly an internal development tool, available for external use."
+---
+
+**cargo-jit** is an experimental Rust toolchain that accelerates edit–build–test loops by keeping compiler processes resident, compiling hot code through a Cranelift JIT backend, keeping metadata in memory, and selecting affected tests incrementally. It is built as a patch set on forks of `rust` and `cargo`.
+
+<Warning>
+  **Experimental and mostly internal.** `cargo-jit` is primarily a development tool for Apich Organization's own workspaces (RSSN, Aevia, and related repositories). It is publicly released and usable externally, but its interfaces, environment variables, and packaging may change without notice, and it does not replace stable Cargo for releases.
+</Warning>
+
+<CardGroup cols={2}>
+  <Card title="Rust Fork (cargo-jit toolchain)" icon="github" href="https://github.com/Apich-Organization/rust">
+    `rustc_jit_driver`, `rustc_jit_hooks`, `rustc_jit_poly`, `cargo-jit/` crates, and the release workflow.
+  </Card>
+  <Card title="Cargo Fork" icon="github" href="https://github.com/Apich-Organization/cargo">
+    `cargo jit` command, build/check integration, and native worker execution.
+  </Card>
+  <Card title="Toolchain README" icon="book" href="https://github.com/Apich-Organization/rust/blob/master/cargo-jit/README.md">
+    Full technical reference for resident execution, DAG scheduling, checkpoints, and traces.
+  </Card>
+  <Card title="Contributor Policy" icon="scale-balanced" href="/policies/contributor-policy">
+    Workflow, licensing, and AI-assisted contribution rules that also apply to these forks.
+  </Card>
+</CardGroup>
+
+## What It Does
+
+`cargo jit` mirrors ordinary Cargo commands while changing how compilation and execution happen:
+
+```bash
+cargo jit check --workspace --all-targets
+cargo jit build -p app --release
+cargo jit run -- arg1
+cargo jit test --lib
+cargo jit test --changed-tests
+```
+
+- **Cargo owns the graph** — unit graph, build scripts, profiles, target directory, fingerprints, and diagnostics stay under Cargo; fresh targets need no daemon.
+- **Resident compilation** — a per-workspace `jit-daemon` keeps compiler workers alive and reuses rustc's in-memory incremental store for dependency graphs, query results, and work products.
+- **Cranelift JIT backend** — eligible code is lowered through the Cranelift backend with a two-tier engine (`tier0` / `tier1`), sharing machine code by CLIF shape and replaying constants and relocations; `--llvm` falls back to an LLVM subprocess path.
+- **Incremental test selection** — `--changed-tests` reruns only tests affected by compiler-visible changes (experimental; it does not track runtime inputs outside the compiler graph).
+- **Background preparation** — `CARGO_JIT_WATCH=1` compiles the last target in the background after edits, with foreground requests prioritized.
+- **DAG scheduling for hot libraries** — `CARGO_JIT_DAG=auto|0|1` decides whether eligible upstream libraries compile in isolated archive workers to overlap work with the primary crate.
+- **Checkpoints and disk cache** — bounded archive checkpoints, JIT query persistence (`clif-incr-*`), and background disk-cache collection under a soft per-target budget.
+- **Native worker pool** — on Linux (GNU), macOS, and Windows (MSVC), x86-64 and ARM64, eligible path crates compile through a pool of rustc processes with the matching JIT driver (`CARGO_JIT_NATIVE_WORKERS=0` disables it).
+
+## Architecture
+
+```mermaid
+flowchart LR
+    User["cargo jit check|build|run|test"] --> Client["cargo-jit-client (inside Cargo fork)"]
+    Client -->|"framed protocol over UDS / Named Pipe"| Daemon["jit-daemon (coordinator)"]
+    Daemon --> Workers["Resident rustc workers (up to CARGO_JIT_WORKERS)"]
+    Daemon --> Archive["Archive worker pool (DAG, up to 4 per worker)"]
+    Workers --> Engine["jit-engine (tier0 / tier1, cache, arena, hotpatch)"]
+    Engine --> RT["jit-rt (thunk, TLS, unwind, witness)"]
+    Workers --> Compiler["rustc_jit_driver + hooks + poly"]
+    Daemon --> Disk["Cold bundles, checkpoints, clif-incr cache"]
+```
+
+| Component | Role |
+| --- | --- |
+| `cargo-jit-client` | Client library used by the Cargo fork to talk to the daemon |
+| `cargo-jit-proto` | Private framed protocol shared by client and daemon |
+| `jit-daemon` | Coordinator: worker pool, DAG scheduling, background preparation, checkpoints, disk cache, tracing |
+| `jit-engine` | Codegen tiers (`tier0.rs`, `tier1.rs`), arena, cache, hotpatching |
+| `jit-rt` | Runtime support: thunks, TLS, unwind, witnesses |
+| `jit-sandbox` | Process sandboxing helpers used by the toolchain |
+| `rustc_jit_driver`, `rustc_jit_hooks`, `rustc_jit_poly` | Compiler-side integration in the Rust fork |
+| `cargo/src/ops/cargo_jit.rs`, `commands/jit.rs` | Cargo-side command, capture, and native worker execution |
+
+## Installation & Usage
+
+Prebuilt archives named `cargo-jit-v*` are published through the release workflow of the Rust fork. On Linux run `./install.sh` and on Windows run `.\install.ps1` to link `cargo-jit` into `rustup`, then invoke it through rustup:
+
+```bash
+rustup run cargo-jit cargo jit check
+cargo +cargo-jit jit test --lib
+```
+
+The daemon is managed per workspace:
+
+```bash
+cargo jit status
+cargo jit daemon start | stop | restart
+```
+
+## Key Environment Variables
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `CARGO_JIT_WORKERS` | `2` | Maximum concurrent resident compiler processes per workspace (1–16) |
+| `CARGO_JIT_WATCH` | off | Background compilation of each resident worker's last target |
+| `CARGO_JIT_IDLE_SECS` | disabled | Expire idle workers after the given seconds |
+| `CARGO_JIT_POOL_MB` | disabled | Soft RSS budget (MiB) for resident workers; idle workers are evicted in request order |
+| `CARGO_JIT_TRACE` | unset | Write structured performance traces to an absolute path |
+| `CARGO_JIT_DAG` | `auto` | `auto` / `0` (resident hot libraries) / `1` (isolated archive workers) |
+| `CARGO_JIT_DAG_WORKERS` | `4` | Archive compiler processes retained per resident worker (up to 16) |
+| `CARGO_JIT_SHM` | `1` | Linux only: keep DAG work products in a private `/dev/shm` directory |
+| `CARGO_JIT_PERSIST` / `CARGO_JIT_PERSIST_QUERIES` | `1` | Enable archive/query checkpoints |
+| `CARGO_JIT_DISK_MB` | `512` | Soft disk cache budget (MiB) per target directory |
+| `CARGO_JIT_NATIVE_WORKERS` | `1` | Set to `0` on the client to bypass the native worker pool |
+
+## Status & Boundaries
+
+- **Experimental surface**: command flags, protocol details, and tuning variables may change between releases; do not depend on `cargo-jit` in production release pipelines.
+- **Trusted workspaces only**: the resident path executes trusted workspace code and compiler plugins. Unix fork isolation is not a security boundary.
+- **File freshness**: tracked through OS metadata; filesystems with coarse timestamps or without change times can miss writes that preserve size and modification time. Rebuild through Cargo when toolchains, native libraries, or generated inputs change outside the tracked graph.
+- **Rebases**: changes to protected parser, analysis, MIR, and query crates are checked by `cargo-jit/scripts/check-boundary.py`; invariants for rebasing are documented in the toolchain README.
+- **Upstream licensing**: both forks derive from `rust-lang/rust` and `rust-lang/cargo` under MIT OR Apache-2.0; upstream copyright and license notices are preserved.
+
+## Contributing
+
+`cargo-jit` is an experimental option for contributors interested in compilers, build systems, and JIT execution. Changes to the forks should keep the Rust and Cargo patches minimal and separable, include the relevant verification scripts (`smoke.py`, `projects.py`, `native.py`, `dag.py`, `background.py`, `relocations.py`), and follow the [Contributor Policy](/policies/contributor-policy) and [Code of Conduct](/policies/code-of-conduct).

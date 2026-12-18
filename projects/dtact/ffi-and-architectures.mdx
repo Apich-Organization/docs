@@ -1,0 +1,136 @@
+---
+title: "dtact FFI, Proc Macros & Architecture Support"
+description: "The dtact C/C++ ABI, #[dtact_init]/#[task]/#[export_fiber] macros, zero-copy future bridge, and hand-written assembly context switchers for x86_64, AArch64, RISC-V 64, and LoongArch64."
+---
+
+Because fibers carry their own stacks, `dtact` integrates naturally with foreign function interfaces and architecture-specific context switching. This page covers the C/C++ ABI, the procedural macros, the Rust future bridge, and the supported instruction sets.
+
+## Procedural Macros (`dtact-macros`)
+
+| Macro | Role |
+| --- | --- |
+| `#[dtact_init(workers = 4, stack = "256K", capacity = "1024")]` | Transforms `main` into a runtime bootstrap: sizes the `ContextPool` arena and worker pool, starts the scheduler, and runs the body as the root fiber. Accepts `workers`, `capacity`, `stack`, `safety`, `topology`, `numa` |
+| `#[task(priority = "...", kind = "...", stack = "...", ...)]` | Annotates an `async fn` so each call's spawn applies the spawn-time knobs (see [Scheduler & Knobs](/projects/dtact/scheduler#spawn-time-knobs)) |
+| `#[export_fiber]` | Exports a Rust function as a C-callable fiber entry point; options travel through `ClosureSpawnOptions` |
+
+## Rust Future Bridge
+
+`src/future_bridge.rs` adapts Rust `async fn` futures to the stackful runtime:
+
+- `spawn` places the future on a fiber; polling drives the future and `yield_now().await` suspends the fiber through the assembly switcher.
+- `dtact_await(handle)` joins a fiber; `dtact_cancel(handle)` requests cancellation.
+- Zero-copy placement attempts to store the future payload directly in the slot's pre-allocated stack region, avoiding a separate heap allocation for small and medium futures.
+- `dtact::fiber_info(handle)` reads back the diagnostic name and fiber metadata.
+
+## C / C++ FFI
+
+Headers `dtact.h` and `dtact.hpp` are generated with `cbindgen` (`cbindgen.toml`, `cbindgen-cxx.toml`) and checked into the repository.
+
+| C symbol | Purpose |
+| --- | --- |
+| `dtact_default_config()` | Returns a `dtact_config_t` with default `workers`, `fiberCapacity`, `stackSize`, `safetyLevel`, `topology`, `numa` |
+| `dtact_init(&cfg)` | Allocates and starts the runtime; returns an opaque handle |
+| `dtact_run(rt)` | Blocks the calling thread, starts worker threads, and returns after `dtact_shutdown()` |
+| `dtact_shutdown()` | Requests a clean runtime shutdown |
+| `dtact_default_spawn_options()` | Returns default `dtact_spawn_options_t` |
+| `dtact_fiber_launch(fn, arg)` | Launches a root-level fiber with default options |
+| `dtact_fiber_launch_ext(fn, arg, &opts)` | Launches with per-fiber `priority`, `affinity`, `kind`, `switcher`, `stack_size`, `safety` |
+| `dtact_fiber_launch_with_cleanup(...)` / `_ext` | Launches with a cleanup callback invoked on fiber teardown |
+| `dtact_await(handle)` | Joins a fiber from another fiber |
+| `dtact_cancel(handle)` | Requests cancellation of a fiber |
+| `dtact_abort()` | Aborts the runtime |
+| `dtact_free_arg(ptr)` | Frees an argument allocated for a fiber (called from the fiber when done) |
+
+```c
+#include "dtact.h"
+
+void master_fiber(void* arg) {
+    dtact_handle_t handles[5];
+    for (int i = 0; i < 5; i++) {
+        int* val = malloc(sizeof(int));
+        *val = i;
+        dtact_spawn_options_t opts = dtact_default_spawn_options();
+        if (i % 2 == 0) {
+            opts.mKind = 1;          // IO
+            opts.mSwitcher = 1;      // CrossThreadNoFloat
+            opts.mPriority = 0;      // Low: first to be deflected
+            opts.mStackSize = 64 * 1024;
+        } else {
+            opts.mKind = 3;          // System
+            opts.mSwitcher = 0;      // CrossThreadFloat
+            opts.mPriority = 2;      // High: prefers to stay local
+            opts.mSafety = 2;        // canary checked at every suspension
+        }
+        handles[i] = dtact_fiber_launch_ext(worker_fiber, val, &opts);
+    }
+    for (int i = 0; i < 5; i++) dtact_await(handles[i]);
+    dtact_shutdown();
+}
+
+int main(void) {
+    dtact_config_t cfg = dtact_default_config();
+    cfg.mWorkers = 4;
+    cfg.mFiberCapacity = 1024;
+    cfg.mStackSize = 256 * 1024;
+    void* rt = dtact_init(&cfg);
+    dtact_fiber_launch(master_fiber, NULL);
+    dtact_run(rt);   // blocks until dtact_shutdown()
+    return 0;
+}
+```
+
+Build the example suite with `cd examples && make && ./c_async`.
+
+## Context Switchers & Supported Architectures
+
+`src/context_switch.rs` holds hand-written assembly switchers with selectable variants so the cost of a switch matches the workload:
+
+| Architecture | Notes |
+| --- | --- |
+| **x86_64** | Native system-V register save/restore; float vs. no-float variants; cross-thread and same-thread switchers |
+| **AArch64** | Native switchers with unified **BTI/PAC** support |
+| **RISC-V 64** | Native context switching |
+| **LoongArch64** | Native context switching |
+
+- **Floating-point vs. no-floating-point preservation** — a switcher that skips FP/SIMD state saves lowers switch cost for integer-only fibers.
+- **Cross-thread vs. same-thread** — cross-thread switchers are required when a fiber may migrate between workers; same-thread switchers are cheaper for pinned work.
+- The C ABI exposes switcher selection through `dtact_spawn_options_t.mSwitcher`.
+
+## Repository Structure
+
+| Crate / Path | Role |
+| --- | --- |
+| `src/dta_scheduler.rs` | Decentralized P2P mesh scheduler, bounded lock-free mailboxes, deflection logic |
+| `src/context_switch.rs` | Hand-written assembly switchers per architecture |
+| `src/memory_management.rs` | Lock-free `ContextPool` arena, zero-copy future placement, stack canaries |
+| `src/future_bridge.rs` & `src/c_ffi.rs` | Rust `Future` polling bridge and C/C++ FFI |
+| `dtact-macros/` | `#[dtact_init]`, `#[task]`, `#[export_fiber]` |
+| `dtact-util/` | Async I/O modules and blocking C ABI |
+| `benches/`, `fuzz/`, `tests/` | Criterion suites, libFuzzer targets, Loom and proptest concurrency tests |
+
+## Building & Testing
+
+```bash
+git clone https://github.com/Apich-Organization/dtact.git
+cd dtact
+cargo build
+cargo test
+cargo bench          # optional, recommended for core scheduler changes
+```
+
+Contributions that touch scheduling, switchers, or the arena should include benchmarks and, where applicable, Loom models. See the [Contributor Policy](/policies/contributor-policy) and [Code of Conduct](/policies/code-of-conduct).
+
+<CardGroup cols={2}>
+  <Card title="Scheduler & Knobs" icon="bolt" href="/projects/dtact/scheduler">
+    ContextPool, P2P mesh, topology, and per-fiber options.
+  </Card>
+  <Card title="dtact-util" icon="plug" href="/projects/dtact/dtact-util">
+    Native, Tokio, and sync backends with the blocking C ABI.
+  </Card>
+  <Card title="API Reference" icon="book" href="https://docs.rs/dtact">
+    Generated rustdoc for `dtact` and `dtact-macros`.
+  </Card>
+  <Card title="dtact Overview" icon="globe" href="/projects/dtact">
+    Back to the project overview.
+  </Card>
+</CardGroup>

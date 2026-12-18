@@ -1,0 +1,124 @@
+---
+title: "Migrating to bincode-next from bincode 1.x / 2.x"
+description: "Step-by-step migration: from Options to Configuration, serde entry points, derive macros, bincode-next crate naming, and legacy wire compatibility."
+---
+
+`bincode-next` is the maintained continuation of `bincode` 2.x. The crate is published as **`bincode-next`** (import name `bincode_next`, derive crate `bincode_derive_next`). It is wire-compatible with `bincode` 2.x under the same configuration and supports legacy 1.x layouts through `config::legacy()`.
+
+```toml
+[dependencies]
+bincode-next = "3.2"
+```
+
+## From `Options` to `Configuration`
+
+`bincode` 1's `Options` trait is replaced by the `Configuration` struct. `Configuration` is mandatory in every call.
+
+| bincode 1 | bincode-next |
+| --- | --- |
+| `bincode_1::DefaultOptions::new().serialize(T)` (1.0–1.2) | `config::legacy()` |
+| `bincode_1::DefaultOptions::new().serialize(T)` (1.3+) | `config::legacy().with_variable_int_encoding()` |
+| `bincode::serialize(T)` (no explicit `Options`) | `config::legacy()` |
+| New code with no compatibility requirement | `config::standard()` |
+
+Method changes:
+
+- `.with_limit(n)` → `.with_limit::<n>()` (const generic).
+- `.with_native_endian()` removed — use `.with_big_endian()` or `.with_little_endian()`.
+- `.with_varint_encoding()` renamed to `.with_variable_int_encoding()`.
+- `.with_fixint_encoding()` renamed to `.with_fixed_int_encoding()`.
+- `.reject_trailing_bytes()` and `.allow_trailing_bytes()` removed; trailing bytes are reported through the returned decoded length.
+- You can no longer (de)serialize through the `Options` trait directly; call one of the `encode_` / `decode_` functions.
+
+## Function Mapping
+
+### With serde (`bincode_next::serde::*`)
+
+```toml
+bincode-next = { version = "3.2", default-features = false, features = ["std", "serde"] }
+```
+
+| bincode 1 | bincode-next (serde) |
+| --- | --- |
+| `bincode::deserialize(&[u8])` | `bincode_next::serde::decode_from_slice(&[u8], cfg)` or `borrow_decode_from_slice` |
+| `bincode::deserialize_from(Read)` | `bincode_next::serde::decode_from_std_read(Read, cfg)` |
+| `bincode::deserialize_from_custom(BincodeRead)` | `bincode_next::serde::decode_from_reader(Reader, cfg)` |
+| `bincode::serialize(T)` | `bincode_next::serde::encode_to_vec(T, cfg)` or `encode_into_slice(T, &mut [u8], cfg)` |
+| `bincode::serialize_into(Write, T)` | `bincode_next::serde::encode_into_std_write(T, Write, cfg)` |
+| `bincode::serialized_size(T)` | Not implemented; size with `StaticSize` or encode into a buffer |
+
+### With native derives (`bincode_next::*`)
+
+| bincode 1 | bincode-next (derive) |
+| --- | --- |
+| `bincode::deserialize(&[u8])` | `bincode_next::decode_from_slice(&bytes, cfg)` or `borrow_decode_from_slice` |
+| `bincode::deserialize_from(Read)` | `bincode_next::decode_from_std_read(Read, cfg)` |
+| `bincode::deserialize_from_custom(...)` | `bincode_next::decode_from_reader(Reader, cfg)` |
+| `bincode::serialize(T)` | `bincode_next::encode_to_vec(T, cfg)` or `encode_into_slice(T, &mut [u8], cfg)` |
+| `bincode::serialize_into(Write, T)` | `bincode_next::encode_into_std_write(T, Write, cfg)` |
+
+`config::legacy()` preserves the bincode 1 wire layout (fixint, little-endian) for drop-in reads of existing data. New formats should use `config::standard()`.
+
+## From serde Derives to Native Derives
+
+`bincode-derive` is enabled by default (`derive` feature). You can use serde and bincode derives side by side.
+
+| serde | bincode-next |
+| --- | --- |
+| `#[derive(serde::Serialize)]` | `#[derive(bincode_next::Encode)]` |
+| `#[derive(serde::Deserialize)]` | `#[derive(bincode_next::Decode)]` |
+
+```toml
+# no_std with alloc
+bincode-next = { version = "3.2", default-features = false, features = ["derive", "alloc"] }
+
+# no_std without alloc
+bincode-next = { version = "3.2", default-features = false, features = ["derive"] }
+```
+
+### Using bincode derives with third-party types
+
+Not every library implements `Encode`/`Decode`. Options in order of preference:
+
+1. Enable the `serde` feature and annotate fields with `#[bincode(with_serde)]` — routes only those fields through their serde impl.
+2. Wrap the field in `bincode_next::serde::Compat` or `BorrowCompat`.
+3. Upstream an `Encode`/`Decode` implementation behind an optional `bincode-next` dependency (`default-features = false`, `optional = true`), gated by `#[cfg(feature = "bincode-next")]`.
+
+## Adopting bincode-next Extensions
+
+After migrating the base format, these opt-in features are available without changing the rest of the code:
+
+| Extension | Migration step |
+| --- | --- |
+| Bit-packing | Derive `BitPacked`, annotate fields with `#[bincode(bits = N)]`, call `config.with_bit_packing()` |
+| Zero-copy | Enable `zero-copy`, derive `ZeroCopy` on `#[repr(C, u8)]` types, build with `ZeroBuilder` / `*Builder` |
+| Static size bounds | Enable `static-size`, derive `StaticSize`; use `MAX_SIZE` or `PACKED_MAX_SIZE` for fixed buffers |
+| Schema fingerprint | Derive `Fingerprint`, call `config.with_fingerprint()`; mismatches return `DecodeError::SchemaHashMismatch` |
+| CBOR | Call `config.with_cbor_format()` or `with_deterministic_cbor()` — derives unchanged |
+| Async decoding | Enable `async-fiber` (and optionally `tokio`), call `decode_async(config, reader).await` |
+| Serde field routing | Enable `serde`, add `#[bincode(with_serde)]` on selected fields |
+
+## Checklist
+
+1. Replace `bincode = "1"` with `bincode-next = "3.2"` and update `use bincode::...` paths to `bincode_next::...`.
+2. Pick a `Configuration` at every call site: `config::legacy()` for old data, `config::standard()` for new data.
+3. Rename `serialize`/`deserialize` calls per the tables above and handle the returned decoded length.
+4. If staying on serde, enable the `serde` feature and switch to `bincode_next::serde::*`.
+5. If migrating to native derives, add `Encode`/`Decode` derives and `#[bincode(with_serde)]` for serde-only fields.
+6. If the binary format changes, update `docs/spec.md` and run `cargo test --all-features --all-targets`, Miri, and the compatibility workspace.
+7. Add benchmarks for hot-path changes (`cargo bench --all-features`).
+
+<CardGroup cols={2}>
+  <Card title="Wire Format" icon="binary" href="/projects/bincode-next/wire-format">
+    Byte-level layout and configuration-dependent extensions.
+  </Card>
+  <Card title="Features & APIs" icon="puzzle-piece" href="/projects/bincode-next/features">
+    Feature flags and API walkthroughs.
+  </Card>
+  <Card title="Migration Guide on GitHub" icon="book" href="https://github.com/Apich-Organization/bincode/blob/main/docs/migration_guide.md">
+    The upstream migration document.
+  </Card>
+  <Card title="bincode-next Overview" icon="globe" href="/projects/bincode-next">
+    Back to the project overview.
+  </Card>
+</CardGroup>

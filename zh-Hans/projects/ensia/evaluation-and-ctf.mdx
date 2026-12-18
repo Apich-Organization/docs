@@ -1,0 +1,104 @@
+---
+title: "ensia 评测、Crackme 挑战与伦理"
+description: "79 个密码学目标的基准结果、官方 Ensia crackme 挑战与计分、两用技术伦理声明与项目谱系。"
+---
+
+Ensia 提供评测框架、公开基准报告与公开 crackme 挑战，用于衡量逆向工程成本并邀请外部验证。
+
+## 基准结果
+
+公开报告使用 **Angr 9.3 + Z3 SMT 求解器与 LLVM 22.1** 评测 **79 个密码学目标**，对比基线二进制与 `max` 预设。
+
+| 指标 | 目标平均值 | 对逆向工程的影响 |
+| --- | --- | --- |
+| 二进制代码膨胀 | **53.96×** | 消除代码签名，增加反汇编器内存开销 |
+| 基本块倍增 | **34.54×** | 打碎控制流，使 AST 恢复复杂化 |
+| CFG 边转移爆炸 | **26.51×** | 击溃线性控制流重建 |
+| 圈复杂度膨胀 | **12.07×** | 破坏自动反编译器 |
+| SMT 不变量求解减速 | **1108.86×** | MBA 与 Feistel 展开拖慢 Z3 查询 |
+| 符号执行击败率 | **60 / 79（76.0%）**（40 超时 + 20 陷入陷阱） | SMT 路径饱和与反分析陷阱消除自动求解 |
+
+### 分类细分
+
+| 密码学类别 | 数量 | 平均大小膨胀 | 平均 BB 膨胀 | 平均边膨胀 | 平均圈复杂度膨胀 | SMT 减速 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 非对称 / PKC | 9 | 103.59× | 38.54× | 23.30× | 13.28× | 1250.66× |
+| 分组密码 | 31 | 48.15× | 34.27× | 27.14× | 12.50× | 33.67× |
+| 哈希 / 摘要 | 24 | 48.49× | 31.56× | 28.65× | 10.66× | 58.80× |
+| KDF / 口令 | 2 | 64.14× | 29.86× | 26.70× | 12.34× | 1727.32× |
+| 轻量级 / AEAD | 3 | 38.96× | 39.17× | 20.14× | 14.17× | 7159.67× |
+| MAC / 认证器 | 3 | 55.64× | 42.39× | 29.43× | 13.81× | 8628.13× |
+| 后量子（PQC） | 2 | 5.57× | 33.75× | 8.66× | 13.00× | 8207.50× |
+| 流密码 | 5 | 50.20× | 38.04× | 27.34× | 11.26× | 1331.08× |
+
+完整逐目标表、评测框架与报告位于仓库 `benchmark/`（`benchmark/results/BENCHMARK_REPORT.md`、`benchmark/eval_harness_1/`）。
+
+## 官方 Crackme 竞赛
+
+使用 `max` 预设构建的 CTF 风格 crackme 位于 `ctf/`。二进制与源码公开，官方不提供解法。任何以清晰、有文档步骤解出挑战的人都将获得奖励并永久列入[安全团队页面](https://apich.org/security/)。请将解法提交至 [security@apich.org](mailto:security@apich.org)。
+
+### Ensia Secure Cryptographic Enclave
+
+- **目标**：`./challenge`（Linux x86_64），使用 `max` 预设构建
+- **总分**：1000 分
+- **结构**：四个耦合的密码学验证阶段；每阶段的累加器状态馈入下一阶段，任一阶段输入错误都会导致密钥流雪崩偏移与内存零化。
+
+| 阶段 | 目标 | 输入格式 | 分值 |
+| --- | --- | --- | --- |
+| 1 | 激活密钥 — 带动态 S 盒的 GF(2^8) SPN 置换 | `XXXX-XXXX-XXXX-XXXX`（16 位字母数字） | 150 分 |
+| 2 | 校准坐标 — 梅森素数 `2^31 − 1` 上的耦合混沌轨道 | 四个 32 位无符号整数，空格分隔 | 200 分 |
+| 3 | Feistel 口令 — 带动态 S 盒的 8 轮平衡 Feistel | 16 字节 ASCII 字符串 | 200 分 |
+| 4 | 密封令牌 — 海绵置换网络 | 8 字符十六进制字符串 | 150 分 |
+| 最终 | 核心飞地解锁标志 | 完整 `ensia{...}` 字符串 | 300 分 |
+
+**验证流程**：运行 `./challenge`，恢复各阶段输入，并确认输出：
+
+```text
+[+] Enclave Unlocked! Verification Complete.
+[+] Flag: ensia{...}
+```
+
+竞赛平台支持对阶段 1–4 恢复出的原始密钥独立计分；提交解密后的 `ensia{...}` 获得完成分。完整指南见 `ctf/CHALLENGE_GUIDE.md`。
+
+## 两用技术伦理声明
+
+<Warning>
+  Ensia 是具备防御与攻击两用潜力的高强度编译器混淆工具。使用前请阅读仓库中的 `ETHICS.md` 与 `LEGAL.md`。
+</Warning>
+
+- **预期用途**：保护知识产权与专有算法；加固应用以防篡改、补丁与破解；推进基于编译器的安全研究。
+- **禁止用途**：恶意软件或勒索软件；侵犯用户隐私的监控软件或工具；任何便利非法活动的软件。
+- **用户责任**：用户对其混淆软件的法律与伦理后果负全责。作者按“原样”提供工具，不对混淆软件触发杀毒或 EDR 误报负责。
+- **伦理立场**：项目不宣称输出“不可破解”，目标是提高分析成本。正确性优先——破坏原程序的混淆器毫无价值。
+
+## 许可与谱系
+
+Ensia 以 **AGPL-3.0** 许可。它是延续 Hikari 谱系的衍生作品：
+
+| 代际 | 项目 | 维护者 / 来源 | 许可 |
+| --- | --- | --- | --- |
+| 当前 | OLLVM-Next（Ensia） | Apich Organization（Xinyu Yang） | AGPL-3.0 |
+| 父代 | Hikari-LLVM19 | PPKunOfficial | AGPL-3.0 |
+| 祖父代 | Hikari-LLVM15 | NeHyci | AGPL-3.0 |
+| 根 | Hikari | HikariObfuscator Team | AGPL-3.0 |
+
+保留全部上游版权声明；修改部分版权 © 2026 Xinyu Yang。详见 `LEGAL.md` 与 `ATTRIBUTIONS` 文件。
+
+## 赞助
+
+欢迎通过 [Open Collective](https://opencollective.com/apich-organization) 赞助开源编译器安全研究；资金分配与层级见 `SPONSOR.md`。
+
+<CardGroup cols={2}>
+  <Card title="Pass 套件" icon="shield-halved" href="/zh-Hans/projects/ensia/passes">
+    15 个 Pass 及其机制。
+  </Card>
+  <Card title="管线与配置" icon="sliders" href="/zh-Hans/projects/ensia/pipeline-and-config">
+    12 阶段级联、预设与 `ensia.toml`。
+  </Card>
+  <Card title="基准报告" icon="book" href="https://github.com/Apich-Organization/ensia/blob/main/benchmark/results/BENCHMARK_REPORT.md">
+    完整 79 目标对比数据。
+  </Card>
+  <Card title="ensia 概览" icon="globe" href="/zh-Hans/projects/ensia">
+    返回项目概览。
+  </Card>
+</CardGroup>

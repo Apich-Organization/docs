@@ -1,0 +1,118 @@
+---
+title: "dtact-util：异步 I/O 后端与 C ABI"
+description: "dtact-util 的 native、Tokio 与 sync 后端，io/fs/process/signal/stream/timer 模块，初始化池与用于嵌入的阻塞 C ABI。"
+---
+
+`dtact-util` 让负载在 I/O 层有真正的选择，而不是把 DTA 调度器的取舍强加给每个负载。调度器本身对 I/O 状态保持无知；`dtact-util` 在其上提供异步 I/O、文件系统、进程、信号、流与定时器原语。
+
+## 三种后端
+
+| 后端 | 特性 | 实现 | 适用场景 |
+| --- | --- | --- | --- |
+| **`native`**（默认） | default | 手写无锁驱动：Linux `io_uring`、Windows IOCP、其他平台经 `mio` 的 `kqueue`，直接构建在 Dtact 纤程调度器之上 | I/O 长连接和/或高并发——持续连接、稳态服务器，或在同一运行时混合计算与 I/O 纤程 |
+| **`tokio`** | `tokio` | 对 Tokio 反应器的薄封装（`tokio::net` / `fs` / `process` / `signal` / `time`） | 嵌入或伴随 Tokio 应用，或由大量短连接主导的负载 |
+| **`sync`**（独立） | `sync` | 轻量、后端无关的异步与同步工具原语 | 不依赖运行时后端的纯高吞吐原语 |
+
+两个 I/O 后端暴露相同公开面——`io`、`fs`、`process`、`signal`、`stream` 与 `timer`——切换后端是 `Cargo.toml` 特性开关，而非重写。`sync` 模块不支持 `tokio` 模式。
+
+```toml
+[dependencies]
+dtact = "0.2"
+dtact-util = "0.2"                       # native（默认）
+# dtact-util = { version = "0.2", features = ["tokio"] }
+```
+
+## 模块概览
+
+| 模块 | 要点 |
+| --- | --- |
+| `io` | `DtactTcpListener`、`DtactTcpStream`；用 `from_std` 接管现有 `std` 监听器；accept/connect/read/write |
+| `fs` | `DtactFile` create/open/read/write/`sync_all`；`create_dir_all`、`remove_file` |
+| `process` | 生成子进程、管道化 stdout、等待退出码 |
+| `signal` | 异步信号通知 |
+| `stream` | 通过 `stream::pair(capacity)` 创建进程内双工管道 |
+| `timer` | `sleep(Duration)` 与间隔滴答 |
+
+`io` 与 `fs` 各自拥有独立于 DTA 调度器纤程 worker 的小型专用工作线程池；在使用前分别调用 `io_init(n)` 与 `fs::init(n)` 初始化一次。
+
+## Rust 示例
+
+```rust
+use dtact::{dtact_await, dtact_init};
+use dtact_util::io::{DtactTcpListener, DtactTcpStream, init as io_init};
+use dtact_util::stream;
+use dtact_util::{fs, timer};
+use std::time::Duration;
+
+#[dtact_init(workers = 4, stack = "256K", capacity = "1024")]
+fn main() {
+    io_init(2);
+    fs::init(1);
+
+    let timer_handle = dtact::spawn(async move {
+        timer::sleep(Duration::from_millis(20)).await;
+    });
+
+    let stream_handle = dtact::spawn(async move {
+        let (a, b) = stream::pair(64);
+        a.write(b"ping").await.unwrap();
+        let mut buf = vec![0u8; 4];
+        b.read(&mut buf).await.unwrap();
+    });
+
+    let io_handle = dtact::spawn(async move {
+        let std_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = std_listener.local_addr().unwrap();
+        let listener = DtactTcpListener::from_std(std_listener).unwrap();
+
+        let server = dtact::spawn(async move {
+            let (mut stream, _peer) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 32];
+            let n = stream.read(&mut buf).await.unwrap();
+            stream.write(&buf[..n]).await.unwrap();
+        });
+
+        let mut client = DtactTcpStream::connect(addr).await.unwrap();
+        client.write(b"ping").await.unwrap();
+        let mut buf = [0u8; 32];
+        client.read(&mut buf).await.unwrap();
+        dtact_await(server);
+    });
+
+    for h in [timer_handle, stream_handle, io_handle] {
+        dtact_await(h);
+    }
+}
+```
+
+## C ABI（`ffi` 特性）
+
+可选 `ffi` 特性把全部六个模块暴露为阻塞/同步 C ABI（`dtact_util/dtact_util.h`），供 C 与 C++ 嵌入：
+
+- 定时器：`dtact_util_timer_sleep_ms`、`dtact_util_timer_interval_create` / `tick` / `free`。
+- 文件系统：`dtact_util_fs_init`、`dtact_util_fs_file_create` / `open` / `write` / `read` / `sync` / `close`。
+- 流：`dtact_util_stream_pair_create`、`dtact_util_stream_read` / `write` / `free`。
+- 网络：`dtact_util_io_init`、`dtact_util_io_listener_bind`、`dtact_util_io_listener_accept`、`dtact_util_io_stream_connect` / `read` / `write` / `close`。
+- 进程：`dtact_util_process_init`、`dtact_util_process_spawn`、`dtact_util_process_child_take_stdout`、`dtact_util_process_stdout_read`、`dtact_util_process_child_wait`。
+- 错误：`dtact_util_last_error_message()` 返回最近失败调用的错误。
+
+端到端示例位于 `examples/rust_dtact_util.rs` 与 `examples/c_dtact_util.c`，通过 `examples/Makefile` 的 `run_rust_util` / `run_util` 目标构建运行。
+
+## 平台说明
+
+`dtact` 以 Linux 为主要目标：有限信息下的自组织流量调度与用户态优先执行模型，与优先考虑 GUI 交互性的挂起优先操作系统（尤其是 Windows）形成对比。在这些平台上部分异步原语可能出现差异；项目优先保障核心设计的完整性与性能，而非修补操作系统 I/O 栈的不可预测行为。
+
+<CardGroup cols={2}>
+  <Card title="调度器与旋钮" icon="bolt" href="/zh-Hans/projects/dtact/scheduler">
+    ContextPool、P2P 网格偏转、拓扑与生成时旋钮。
+  </Card>
+  <Card title="FFI、宏与架构" icon="plug" href="/zh-Hans/projects/dtact/ffi-and-architectures">
+    `dtact.h`、过程宏、上下文切换器与零拷贝 Future。
+  </Card>
+  <Card title="API 参考" icon="book" href="https://docs.rs/dtact-util">
+    `dtact-util` 的生成 rustdoc。
+  </Card>
+  <Card title="dtact 概览" icon="globe" href="/zh-Hans/projects/dtact">
+    返回项目概览。
+  </Card>
+</CardGroup>

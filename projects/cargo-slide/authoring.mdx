@@ -1,0 +1,112 @@
+---
+title: "cargo-slide Authoring Guide: Typst Decks & Data Charts"
+description: "Author presentations in Typst with cargo-slide: project layout, slide and step macros, 13 transitions, interactive SQL/DSL charts, the WYSIWYG editor, and health checks."
+---
+
+`cargo-slide` is a code-driven presentation engine that pairs **Typst** typesetting with a native Rust playback runtime built on `tiny-skia`. Decks are written in pure Typst markup (`slides.typ`); Rust is only needed when implementing custom transition algorithms or shader-like effects through traits.
+
+## Project Layout
+
+`cargo slide init my-talk` scaffolds five files:
+
+```text
+my-talk/
+├── slides.typ          # Main presentation content in Typst markup
+├── theme.typ           # Theme styling, color palette, and canvas aspect ratio
+├── slide.typ           # Built-in component macros (#slide, #step, #chart, etc.)
+├── assets/
+│   └── data.csv        # Sample dataset for interactive charts
+└── .gitignore          # Excludes build caches and compiled binaries
+```
+
+Add `--rust` (`cargo slide init my-talk --rust`) when you plan to implement custom Rust animation traits. `cargo slide new` creates a deck from the bundled templates without extra scaffolding.
+
+## Authoring in Typst
+
+- **Slide macro** — each slide is declared with `#slide(...)`; the compiler compares compiled vector pages against the declared slide count and reports the specific slide title and source line when content overflows the vertical canvas.
+- **Step fragments** — `#step(order, effect: "...")` reveals items sequentially inside a slide.
+- **Speaker notes and comments** — `SPEAKER NOTE` blocks and `[COMMENT]` blocks are visually distinguished in the editor and excluded from audience output.
+- **Vector typography** — Typst resolves Latin, CJK, math, and symbols into vector Bézier `<path>` outlines, so decks render identically across Linux, macOS, and Windows without color-emoji fonts.
+- **Extensible animations** — custom transition algorithms and shader-like effects implement traits in `slide-core` / `slide-player`; `slide-theme` carries the default themes, palettes, aspect ratios, and Typst helper macros.
+
+### Built-in Transitions
+
+13 transitions ship in the player: `fade`, `cut`, `slide-left`, `slide-right`, `slide-up`, `slide-down`, `zoom`, `wipe-left`, `wipe-right`, `iris`, `glitch`, `cube`, and `particles`.
+
+## Interactive Charts & SQL
+
+Charts read tabular data directly from `.csv`, `.json`, or `.db` (SQLite) files and render in the slide as vector charts.
+
+```typst
+// 1. Simple chart from CSV
+#chart(
+  data: "assets/data.csv",
+  type: "bar",
+  title: "Runtime Memory Benchmarks",
+  width: 100%,
+  height: 6cm
+)
+
+// 2. In-memory SQL query
+#chart(
+  data: "assets/telemetry.db",
+  sql: "SELECT service, p99_latency FROM traces WHERE p99_latency > 50 ORDER BY p99_latency DESC",
+  type: "bar",
+  title: "High-Latency Microservices"
+)
+
+// 3. Pipeline DSL
+#chart(
+  data: "assets/metrics.json",
+  dsl: "source -> filter(fps >= 30) -> select(Framework, FPS)",
+  type: "line",
+  title: "Frame Rate Comparison"
+)
+```
+
+### HUD Data Inspector
+
+During playback, click any chart or table to open the in-presentation HUD inspector:
+
+- Switch visualization type between **Bar, Line, Area, Scatter**.
+- Apply transform presets: `TOP 5`, `SORT ▼`, `SORT ▲`, `CUM`, `% SHARE`, `MA3`.
+- Filter by condition (for example `>50`), sort columns, and export the filtered data to CSV.
+
+## The WYSIWYG Editor (`slide-editor`)
+
+`cargo slide edit` (or the standalone `slide-editor` binary) launches a Typora-style native desktop editor built with GPUI and GPUI Component — no Electron, Tauri, WebView, or Chromium runtime.
+
+- **Three view modes**: Live Preview (continuous vector canvas with in-place markup editing and debounced live recompilation), Focus Mode (active slide plus synchronized editor), and Source Code.
+- **Insertion bar**: one-click content blocks (paragraph, headings, lists, code, math), media and data (table, SQL chart, video, audio, links), and presentation cues (speaker notes, comments, callouts, grids).
+- **Outline sidebar**: thumbnail preview cards and outline hierarchy for rapid navigation.
+- **Speaker notes and pacing engine**: word count (Latin words + CJK characters), target presentation pacing, and slide density analysis.
+- **Presentation health audit**: missing asset paths, excessive text density, and compiler errors.
+- **Multi-window support and unsaved-changes guard**: multiple concurrent windows with isolated state; closing a dirty window asks whether to force close, save and close, or cancel.
+- **Encryption integration**: open, edit, and save encrypted `.slide` decks with graphical credential prompts; the Export modal packages with passphrase, 12/24-word BIP-39 mnemonic, or YubiKey PIV.
+- **Exports**: PDF (vector), PNG (1x, 2x 1080p, 3x 4K), SVG, and `.slide` bundle.
+
+## Health Checks & Auditing
+
+```bash
+cargo slide check    # density, asset paths, pacing, compiler errors
+cargo slide stats    # deck statistics
+cargo slide info     # inspect a .slide archive or deck metadata
+cargo slide doctor   # diagnose toolchain, Typst, and media-player setup
+```
+
+`cargo slide dev` watches source files and recompiles live while playing; `cargo slide run` plays the deck natively at 60 FPS.
+
+<CardGroup cols={2}>
+  <Card title="CLI & Delivery Formats" icon="terminal" href="/projects/cargo-slide/cli-and-delivery">
+    Commands, standalone binaries, `.slide` archives, WASM, viewer, and cross-compilation.
+  </Card>
+  <Card title="Encryption & Presenter Tools" icon="lock" href="/projects/cargo-slide/encryption">
+    PIV tokens, passphrase/mnemonic keystores, anti-debug, and whiteboard/audio controls.
+  </Card>
+  <Card title="Reference Showcase" icon="book" href="https://github.com/Apich-Organization/cargo-slide/tree/main/examples/geek-presentation">
+    A 22-slide deck demonstrating every engine capability.
+  </Card>
+  <Card title="cargo-slide Overview" icon="globe" href="/projects/cargo-slide">
+    Back to the project overview.
+  </Card>
+</CardGroup>

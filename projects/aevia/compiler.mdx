@@ -1,0 +1,155 @@
+---
+title: "Aevia Compiler & Runtime Architecture"
+description: "Aevia's dual Cargo workspaces, end-to-end compilation pipeline, .aevi cache, Core IR, JIT/GPU/parallel execution, RSSN kernel bridge, and proof system."
+---
+
+Aevia's implementation spans two Cargo workspaces in its repository plus the sibling `rssn` repository, separating language semantics, scientific kernels, developer tooling, and the package registry platform.
+
+## Dual Workspace & Crate Topology
+
+The root workspace builds the compiler, runtime, standard library, and developer tools. The platform workspace builds the package CLI, registry server, PostgreSQL store, Leptos SSR frontend, and documentation renderer — sharing only `aevia-syntax`, `aevia-doc`, and `aevia-resolve` via path dependencies so the web registry never links the numerical engine.
+
+```mermaid
+flowchart TD
+    subgraph RSSN["Sibling repository: ../rssn"]
+        RssnAPI["rssn::api / graph / rules"]
+        RssnKernels["rssn::kernels / sim"]
+        RssnManifest["rssn::kernel manifest + call + lir_jit"]
+    end
+
+    subgraph LangWS["Language workspace (Cargo.toml)"]
+        Dim["aevia-dim"] --> Types["aevia-types"]
+        Syntax["aevia-syntax"] --> Types
+        Bridge["aevia-rssn"] --> Types
+        Types --> IR["aevia-ir"]
+        IR --> Core["aevia-core"]
+        Std["aevia-std (41 modules)"] --> Core
+        Core --> Analysis["aevia-analysis"]
+        Analysis --> LSP["aevia-lsp"]
+        Core --> CLI["aevia-cli (aevia)"]
+        LSP --> CLI
+    end
+
+    subgraph PlatformWS["Platform workspace (platform/Cargo.toml)"]
+        RegCore["aevia-registry-core"] --> RegDB["aevia-registry-db"]
+        RegCore --> RegWeb["aevia-registry-web"]
+        RegCore --> RegDocs["aevia-registry-docs"]
+        RegDB --> RegSrv["aevia-registry-server"]
+        RegWeb --> RegSrv
+        RegDocs --> RegSrv
+        RegCore --> Pkg["aevia-pkg"]
+    end
+
+    RssnManifest --> Bridge
+    RssnKernels --> Std
+    RssnAPI --> Core
+```
+
+## End-to-End Compilation Pipeline
+
+Every entry point (`aevia run`, `aevia test`, REPL, LSP, and DAP) drives `aevia-core/src/driver.rs` so diagnostics, module resolution, and dimension checking never diverge.
+
+```mermaid
+flowchart LR
+    Src["UTF-8 source + package context"] --> Lex["aevia-syntax: lex + parse_module"]
+    Lex --> Resolve["aevia-resolve + driver.rs: post-order module graph"]
+    Resolve --> Check["aevia-types + aevia-dim: type, row, shape, DimUnifier"]
+    Check --> Cache["aevia-core/disk_cache.rs: .aevi cache (AEVI v5, FNV-1a)"]
+    Check --> Lower["aevia-ir/lower.rs: ANF + closure conversion + tail marks"]
+    Lower --> Opt["aevia-ir: BooleanFacts, domain and contract passes"]
+    Opt --> EvalIR["aevia-core/eval_ir.rs: slot-frame IR evaluator + trampoline"]
+    Check --> EvalAST["aevia-core/eval.rs: typed AST evaluator"]
+    EvalIR --> JIT["aevia-core/jit.rs: LIR to Cranelift (@jit scalar)"]
+    EvalIR --> GPU["aevia-core/jit.rs + aevia-rssn/device.rs: wgpu tape offload"]
+    EvalIR --> Par["aevia-core/parallel.rs: Rayon worker replicas"]
+```
+
+- **`.aevi` disk cache** (`crates/aevia-core/src/disk_cache.rs`) persists `CheckedModule` and `ModuleInterface` via `aevia-types/src/persist.rs` (`bincode-next` 3.2). Its 40-byte header holds magic `"AEVI"`, `FORMAT_VERSION = 5`, a 128-bit dependency-closure key, body length, and an FNV-1a 64-bit checksum; nominal `AdtId` values re-intern on load. CI fuzzes bounded `.aevi` decoding.
+- **Core IR** (`crates/aevia-ir`) lowers typed ASTs to Administrative Normal Form (`Atom`, `Stmt`, `Tail`, `Block`), performs explicit closure conversion (`Capture`), marks tail calls for trampolined execution, and runs conservative `BooleanFacts` dead-branch elimination without reassociating floating-point math.
+- **Native and parallel execution** (`crates/aevia-core/src/{jit,parallel}.rs`): eligible pure `Float`/`Int`/`Bool` functions lower to RSSN LIR and compile via Cranelift (`@jit` or hot-call threshold); `map_floats` can emit a `Builder` tape for `wgpu` offload. Parallel tasks run interpreter replicas on Rayon with portable closures, avoiding shared thread-local `Rc` graphs.
+
+## RSSN Kernel Bridge, Standard Library & Witness Verification
+
+Aevia delegates computer algebra, rewrite rules, and heavy numerical kernels to `rssn` across two seams:
+
+```mermaid
+flowchart TD
+    AeviaVal["aevia-core::Value + HostWitness"] --> Bridge["aevia-rssn/kernel.rs + value.rs"]
+    Manifest["RSSN Kernel Manifest (BLAKE3 hash)"] --> Registry["aevia-rssn/registry.rs (OpEntry, OpKey, UnitInfo)"]
+    Registry --> Codegen["aevia-rssn/codegen.rs -> Rssn module"]
+    Bridge --> Session["RSSN Session (NodeId, ClassId, rules, units)"]
+    AeviaStd["aevia-std (41 modules)"] --> DirectKernels["rssn::kernels / rssn::sim"]
+    Session --> HostCB["aevia-core/callback.rs (@op / @rule callbacks)"]
+    HostCB --> Witness["aevia-core/host_witness.rs"]
+    Witness --> AeviaVal
+```
+
+- **Kernel manifest and `OpKey`**: `aevia-rssn/src/registry.rs` indexes kernel operators, overload signatures, units, and physical constants from RSSN's manifest. `OpKey` pins resolved overloads at type-checking time (`aevia-types/src/rssn_resolve.rs`).
+- **Coverage accounting**: the operator inventory grew to 6,373 operators, with 2,264 typed domain entries and 4,109 dynamic wrappers. Curated wrappers, generated wrappers from reviewed overlays, and wrappers inferred from replayed calls are counted separately; generated wrappers validate decoded results.
+- **41 standard library modules** (`crates/aevia-std`): `calc`, `complex`, `dist`, `fft`, `geom`, `interp`, `linalg`, `npy`, `number`, `ode`, `pde`, `sde`, `sim`, `sparse`, `special`, `stats`, `table`, and embedded `.aev` sources, without coupling to `aevia-core::Value`.
+- **Host callbacks and `HostWitness`**: `@op` and `@rule` callbacks cross the kernel boundary via capability-scoped callback banks. `host_witness.rs` ensures nominal constructor identity and tensor schemas are minted only by checked constructors and tensor creation, never inferred from raw kernel tags.
+
+## Scoped Proofs and Runtime Guarantees
+
+- The AST and Core IR evaluators share the assumption scope in `aevia-core/src/assumptions.rs`. A `Prop` carries comparisons, analytic declarations, and logical connectives as structured values. Function contracts address the actual symbolic-function identity, which stays stable across aliases.
+- `prove_report` maps explicitly bound source symbols into typed `Prop` proof goals. `proof_source.rs` queries `DeductionContext` first and falls back to `rssn::deduction::prove_sparse_poly_sign` (SOS/CAD), returning structured abductive `ProofDiagnostic`s with minimal missing premises or rational counterexamples on failure.
+- **Scoped polynomial proofs**: the interpreter lowers signed conditions to sparse rational polynomials and keeps inclusion-minimal conjunctions in a cover of at most 32 cases. With local premises it tries a single global SOS proof first; batches of at most four cases limit simultaneous CAD tables. For correlated affine constraints it verifies `M·M⁻¹ = I` before substituting `x = M⁻¹y`. On intervals and rays, each chart has `x_i = N_i(t_i)/D_i(t_i)` with affine `N_i, D_i` and `D_i > 0`; the checker tests nonnegativity of tensor Bernstein coefficients of `p(x) ∏ D_i^{d_i}` and replays every leaf from the original polynomial. RSSN SOS/CAD handles inconclusive or over-budget charts.
+- **Numeric JIT domain tracking**: the JIT tracks binary64 classes along comparisons and classification predicates (`is_finite`), then joins classes allowed by incoming paths. For each skipped runtime check, lowering records the required class set at the generated instruction; RSSN verifies it from the executable LIR. If verification cannot establish a requirement, Aevia lowers again with runtime checks.
+- **`@contract` obligations** follow the checked declaration through aliases, generic calls, and interface serialization. A verified binary64 return can establish a concrete entry guard for a later native caller; the machine verifier checks guard dominance and can replay return facts across linked scalar functions.
+- **Symbolic calculus callbacks** can retain an unresolved inner request for the outer operator. A refinement that leaves scope carries its premise and original expression, which numeric evaluation uses when it cannot establish the premise.
+
+## Tooling & IDE Layer
+
+`aevia-analysis` exposes a protocol-agnostic semantic layer over `aevia-core` and `aevia-types`, isolating LSP/JSON-RPC inside `aevia-lsp`.
+
+```mermaid
+flowchart LR
+    Core["aevia-core + aevia-types + aevia-syntax"] --> Analysis["aevia-analysis (AnalysisCache, cursor_index, occurrence, actions)"]
+    Analysis --> LSP["aevia-lsp (JSON-RPC stdio server)"]
+    Core --> Lint["aevia-lint (@allow / @warn / @deny / @forbid)"]
+    Syntax["aevia-syntax"] --> Fmt["aevia-fmt"]
+    Syntax --> Doc["aevia-doc"]
+    Core --> Debugger["aevia-core/debugger.rs + aevia-cli/debugger.rs (DAP)"]
+    LSP --> CLI["aevia-cli"]
+    Lint --> CLI
+    Fmt --> CLI
+    Doc --> CLI
+    Debugger --> CLI
+```
+
+- **`aevia-analysis`** maintains `AnalysisCache` snapshots and lazy `cursor_index` / `occurrence` tables for go-to-definition, references, rename, signature help, completion, and viewport semantic tokens.
+- **`aevia-lsp`** runs separate reader, writer, and dispatcher threads over channels so diagnostics never block incoming requests; it supports unsaved multi-module buffer overlays.
+- **`aevia doc`** parses source as data without executing it and builds standalone HTML indexes for local or cached packages.
+
+## Platform & Registry Architecture
+
+The platform workspace (`platform/crates/*`) serves package downloads, transparency logs, rendered documentation, and an isolated book playground.
+
+```mermaid
+flowchart LR
+    Client["Browser / aevia-pkg CLI"] --> Proxy["HTTPS reverse proxy"]
+    Proxy --> Server["aevia-registry-server (Axum)"]
+    Server --> DB["PostgreSQL (aevia-registry-db)"]
+    Server --> Archives["Durable tarball store"]
+    Server --> Web["aevia-registry-web (Leptos SSR)"]
+    Server --> DocsWorker["docs_queue.rs -> aevia-registry-docs"]
+    Server --> Mounts["Read-only spec / manuals / stdlib mounts"]
+    Server --> Playground["Private worker -> rootless Podman (no net, read-only root)"]
+```
+
+Publication is signed: the publisher signs a statement naming the package, version, and archive digest; readers verify the same bytes with `aevia-pkg verify owner/name@version`. A transparency log records publication and key events. The playground executes programs only in a separately configured rootless Podman worker with no network and a read-only root.
+
+<CardGroup cols={2}>
+  <Card title="Language Guide" icon="book" href="/projects/aevia/language">
+    Types, dimensions, units, and the standard library.
+  </Card>
+  <Card title="Toolchain & Platform" icon="terminal" href="/projects/aevia/toolchain">
+    CLI, LSP/DAP, package manager, and registry API.
+  </Card>
+  <Card title="Registry Architecture" icon="book" href="https://github.com/Apich-Organization/aevia/blob/main/platform/docs/ARCHITECTURE.md">
+    Publication flows, transparency logs, and sandbox isolation.
+  </Card>
+  <Card title="Aevia Overview" icon="globe" href="/projects/aevia">
+    Back to the project overview.
+  </Card>
+</CardGroup>

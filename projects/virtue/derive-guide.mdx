@@ -1,0 +1,117 @@
+---
+title: "virtue Derive Macro Guide"
+description: "Build a Rust #[proc_macro_derive] with virtue-next: parsing structs and enums, typed code generation, helper attributes, and spanned compile errors."
+---
+
+**virtue** (published as **`virtue-next`**) is a lightweight library for writing Rust procedural `#[proc_macro_derive]` macros declaratively, without heavy parser dependencies. `bincode_derive-next` and other derive-heavy crates in the Apich ecosystem rely on it to keep macro compile times low.
+
+## Design Goals
+
+- **Zero required dependencies** (`proc-macro2` is strictly optional behind a feature flag), for fast compile times.
+- **Declarative, type-checked code generation** instead of `quote!` string templates.
+- **Modern Rust baseline** (1.57+), built with popular crates such as `bincode-next` in mind.
+- **Strict semver**: minor releases never contain breaking API changes.
+
+```toml
+[dependencies]
+virtue-next = "0.1"
+```
+
+## Minimal Derive Macro
+
+```rust
+use virtue::prelude::*;
+
+#[proc_macro_derive(YourDerive, attributes(some, attributes, go, here))]
+pub fn derive_your_derive(input: TokenStream) -> TokenStream {
+    derive_your_derive_inner(input)
+        .unwrap_or_else(|error| error.into_token_stream())
+}
+
+fn derive_your_derive_inner(input: TokenStream) -> Result<TokenStream> {
+    let parse = Parse::new(input)?;
+    let (mut generator, body) = parse.into_generator();
+    match body {
+        Body::Struct(body) => {
+            generator
+                .impl_for("YourTrait")?
+                .generate_fn("your_fn")
+                .with_self_arg(FnSelfArg::RefSelf)
+                .body(|fn_body| {
+                    fn_body.push_parsed("println!(\"Hello world\");")?;
+                    Ok(())
+                })?;
+        }
+        Body::Enum(body) => {
+            // Iterate body.variants to generate match arms.
+            generator
+                .impl_for("YourTrait")?
+                .generate_fn("your_fn")
+                .with_self_arg(FnSelfArg::RefSelf)
+                .body(|fn_body| {
+                    fn_body.push_parsed("println!(\"Hello world\");")?;
+                    Ok(())
+                })?;
+        }
+    }
+    generator.finish()
+}
+```
+
+This generates:
+
+```rust,ignore
+impl YourTrait for <Struct or Enum> {
+    fn your_fn(&self) {
+        println!("Hello world");
+    }
+}
+```
+
+## Core API Surface
+
+| Type / Method | Role | Notes |
+| --- | --- | --- |
+| `Parse::new(input)` | Parses a struct or enum `TokenStream` | Extracts generics, lifetimes, visibility, and helper attributes |
+| `Parse::into_generator()` | Returns `(Generator, Body)` | `Body::Struct` or `Body::Enum` |
+| `Generator::impl_for("Trait")` | Starts `impl Trait for Type` | Copies generic parameters and `where`-clauses automatically |
+| `FnBuilder` | Declares a function signature, arguments, and body | Supports `self`, `&self`, `&mut self`, and custom receivers via `FnSelfArg` |
+| `StreamBuilder` | Typed token-stream accumulator | Replaces `quote!` templates with checked builder calls |
+| `Error` | Spanned macro diagnostic | Converts directly to `compile_error!` via `into_token_stream()` |
+
+## Handling Structs, Enums & Attributes
+
+- **Struct fields**: match `Body::Struct(s)` and inspect `s.fields` (`Fields::Tuple`, `Fields::Struct`, `Fields::Unit`) to emit field-by-field logic.
+- **Enum variants**: match `Body::Enum(e)` and iterate `e.variants` to generate exhaustive `match` arms with variant indices or discriminant handling.
+- **Helper attributes**: implement `FromAttribute` or inspect `attributes` on structs, variants, and fields; report problems with span-accurate `Error::custom_at(...)` diagnostics so rustc points at the offending token.
+- **Generics**: `impl_for` carries generic parameters and `where`-clauses; use the generator's type-parameter helpers when adding bounds for generated code.
+
+## Feature Flags
+
+| Feature | Effect |
+| --- | --- |
+| `proc-macro2` | Optional bridge for tooling that needs `proc_macro2` types; disabled by default |
+
+## Repository Layout
+
+| Path | Role |
+| --- | --- |
+| `src/parse/` | Token-stream parser: `data_type.rs`, `body.rs` (structs and enums), `attributes.rs`, `generics.rs`, `visibility.rs` |
+| `src/generate/` | Typed builders: `generator.rs`, `impl.rs`, `impl_for.rs`, `gen_struct.rs`, `gen_enum.rs`, `generate_item.rs`, `generate_mod.rs`, `stream_builder.rs` |
+| `src/error.rs` & `src/utils.rs` | Spanned `Error` and token-stream helpers |
+| `test/` & `test/derive/` | End-to-end proc-macro integration workspace (structs, enums, generics, lifetimes, attributes) |
+
+<CardGroup cols={2}>
+  <Card title="API Reference" icon="book" href="https://docs.rs/virtue-next">
+    Generated rustdoc for `virtue::prelude`, `Parse`, and `Generator`.
+  </Card>
+  <Card title="GitHub Repository" icon="github" href="https://github.com/Apich-Organization/virtue">
+    Source, integration tests, and issue tracker.
+  </Card>
+  <Card title="virtue Overview" icon="globe" href="/projects/virtue">
+    Back to the project overview.
+  </Card>
+  <Card title="Contributor Policy" icon="scale-balanced" href="/policies/contributor-policy">
+    Workflow, licensing, and AI-assisted contribution rules.
+  </Card>
+</CardGroup>

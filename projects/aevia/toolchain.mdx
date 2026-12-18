@@ -1,0 +1,102 @@
+---
+title: "Aevia Toolchain, Packages & Registry Platform"
+description: "The aevia CLI, REPL, formatter, linter, doc builder, LSP/DAP, package manager, signed registry, HTTP API, and editor ecosystem."
+---
+
+The Aevia distribution contains `aevia` (CLI and REPL), `aevia-lsp`, `aevia-pkg`, the examples, and the language specification. Installers verify the archive SHA-256 checksum and, with an authenticated GitHub CLI supporting `gh release verify-asset`, the release attestation.
+
+## Installation
+
+```console
+curl -fsSL https://aevia.apich.org/install.sh | sh
+```
+
+```powershell
+& ([scriptblock]::Create((irm 'https://aevia.apich.org/install.ps1')))
+```
+
+The default channel is `stable` (`--channel nightly` for daily builds). Linux and macOS install to `~/.aevia`; Windows installs to `%LOCALAPPDATA%\aevia`. Override with `AEVIA_HOME`, `--home`, or `-HomeDirectory`. Use `--no-activate` / `--no-path` to keep your active toolchain, `PATH`, and shell completion untouched.
+
+## CLI Commands
+
+| Command | Purpose |
+| --- | --- |
+| `aevia check` / `run` / `test` | Type- and dimension-check, execute, or run `test` expressions; all drive `aevia-core/src/driver.rs` |
+| `aevia` (REPL) | Interactive prompt with `:type`, `:rssn-backend`; handles leading comments and blank lines |
+| `aevia fmt` | Canonical formatter (retains comments in bodies and on match arms) |
+| `aevia doc` | Build a static documentation site from source parsed as data, never executed |
+| `aevia lint` | Lint with `@allow` / `@warn` / `@deny` / `@forbid` attributes |
+| `aevia docs` | Read the book, architecture manual, or specification offline (`--local --section book --lang zh --open`) |
+| `aevia devices` / `aevia rssn` | Inspect SIMD/`wgpu` devices and the active Kernel Manifest (operators, units, constants) |
+| `aevia-lsp` / `aevia dap` | Language server and debug adapter (breakpoints, stepping) |
+| `aevia-pkg` | Package manager and registry client (`init`, `add`, `publish`, `verify`, `yank`) |
+| `aevia init <name>` | Scaffold a package project |
+
+`check` and `run` validate `main`. Returning `Err` writes to stderr and exits unsuccessfully. `aevia test` evaluates `test` bindings; `aevia bench` runs benchmarks.
+
+```console
+aevia init model
+cd model
+aevia run
+aevia test
+aevia check examples/sim_io_visualization.aev
+```
+
+## Editor & IDE Support
+
+Editor packages are maintained for **VS Code, JetBrains, Zed, Emacs, Helix, Vim, Kate, Sublime Text, and Tree-sitter**. `aevia-analysis` powers go-to-definition, references, rename, signature help, completion, and viewport semantic tokens; the LSP adds theorem and contract hovers and assumption fixes. The DAP debugger supports breakpoints and stepping.
+
+## Packages & Registry
+
+Packages use `aevia.toml` manifests and lockfiles. Local dependencies added from a project subdirectory are recorded relative to the project. `aevia-pkg` resolves dependencies, verifies signatures, and publishes to the registry at `aevia.apich.org`.
+
+### Publication and Signing
+
+- The registry issues a five-minute statement for each requested publish or yank. A publish statement binds package name, version, and SHA-256 digest, is authorised by a registered signing key, and its nonce is single-use.
+- PostgreSQL commits version, dependency metadata, and transparency entry together after the archive is durably installed. Clients verify stored archives against signature and digest, including for yanked releases.
+- **OpenPGP** supports signing subkeys certified by the registered primary key; **SSH signatures** use Ed25519 and the `aevia` SSHSIG namespace. Revoking a compromised key updates its binding and transparency entry together.
+- Package archives are bounded by compressed size, decompressed size, and entry count; entry names are validated as portable relative paths.
+- Documentation builds parse source as data and never execute package code; rendered Markdown is sanitized and restricted to a same-origin content policy.
+
+### Identity, Sessions & Execution
+
+- GitHub and ORCID verify publisher identity. OAuth state is bound to the initiating browser by a provider-specific cookie and consumed on callback. Browser sessions expire after 30 days; session cookies use `HttpOnly`, `SameSite=Lax`, and `Secure` on HTTPS.
+- GitHub account and organization bindings use numeric provider IDs; organization grants require active membership and App installation access for the same numeric organization ID.
+- **Playground execution is optional and isolated**: a dedicated worker runs each source file in a fresh rootless Podman container with no network or shared host mounts, enforces input/output/time/concurrency limits, constrains CPU, memory, processes, and writable storage, and starts the interpreter with an empty capability set.
+
+### HTTP API (v1)
+
+| Area | Endpoints |
+| --- | --- |
+| Reading | `GET /api/v1/stats`, `/search`, `/crates/{owner}/{name}`, `/index/config.json`, `/index/{owner}/{name}`, `/crates/{owner}/{name}/dependents`, `/download/{owner}/{name}/{version}`, `/download/.../signature`, `/keys`, `/keys/public`, `/log` |
+| Resolving | `POST /api/v1/resolve` |
+| Writing | `POST /api/v1/publish/challenge`, `/publish`, `/yank/challenge`, `/yank`, `/auth/device`, `GET /api/v1/auth/device/{device_code}` |
+
+Requests to challenge, publish, sign-in, device, resolver, and execution endpoints have per-client and service-wide rate limits (HTTP 429 with `Retry-After`). The append-only transparency log links each entry to the previous entry's hash.
+
+## Building from Source
+
+Use Rust 1.100 or later and place the matching RSSN checkout beside Aevia (stable v0.1.x toolchain pairs with RSSN v0.3.x). The default native toolchain includes Cranelift, wgpu, and NumPy I/O.
+
+```console
+bazel build //:toolchain //:platform_cli
+bazel test //:rust_all_features_test
+bazel test //:platform_unit_test
+```
+
+`BAZEL.md` covers joint testing with RSSN, generated sources, and distributions. `platform/README.md` covers signing and publishing packages, browser-based evaluation, and deployment; `platform/docs/DEPLOY.md` covers the registry, PostgreSQL, and the optional worker.
+
+<CardGroup cols={2}>
+  <Card title="Package Guide" icon="book" href="https://github.com/Apich-Organization/aevia/blob/main/platform/manuals/book/en/10-modules-and-packages.md">
+    Modules, packages, lockfiles, and publishing.
+  </Card>
+  <Card title="Registry HTTP API" icon="book" href="https://github.com/Apich-Organization/aevia/blob/main/platform/docs/API.md">
+    Endpoint contracts, statements, and machine-readable docs.
+  </Card>
+  <Card title="Deployment Guide" icon="book" href="https://github.com/Apich-Organization/aevia/blob/main/platform/docs/DEPLOY.md">
+    Registry, PostgreSQL, and rootless worker deployment.
+  </Card>
+  <Card title="Aevia Overview" icon="globe" href="/projects/aevia">
+    Back to the project overview.
+  </Card>
+</CardGroup>

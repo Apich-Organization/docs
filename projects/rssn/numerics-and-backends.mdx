@@ -1,0 +1,116 @@
+---
+title: "rssn Numerics, Execution Backends & Devices"
+description: "Numerical operator contracts, callback-driven solvers, tape/JIT/LIR execution, wgpu devices, double-single precision, and simulation acceleration in rssn."
+---
+
+`rssn` separates three concerns: **what** a numeric algorithm computes (kernels and typed numerical operators), **how** a closed-form expression becomes a callable (backends), and **where** a batch runs (CPU or wgpu devices).
+
+## Choosing a Numerical Interface
+
+Literal term operators under `rules::numeric` accept numbers, lists, and method symbols. An unresolved input or failed precondition can leave the call symbolic; use `Session::apply_diag` to inspect reported numerical rejections. Where indices enter the interface they are zero-based.
+
+The typed numerical ABI additionally exposes checked records, tensors, and session-owned models: reusable CHOL/LU and multigrid state, tensor-train algebra, complex transform data, checked homotopy certificates, and ODE/SDE objects with solver-specific controls. Discover callable names and signatures in `KernelManifest` or `aevia rssn`.
+
+## Input & Result Policies
+
+| Area | Policy |
+| --- | --- |
+| Dense linear algebra | Checked kernels distinguish nonfinite data, shape violations, and singular factorizations. Use `pinv`, `lstsq_svd`, `null_space`, or `orth` with an appropriate singular-value threshold for rank-deficient problems |
+| Matrix functions | Symmetric `sqrtm`, `logm`, `powm_psd` use spectral methods; logarithms and negative powers of symmetric matrices require positive eigenvalues. General real methods use Denman–Beavers or inverse scaling and squaring |
+| Statistics | Per-operator missing and empty data policies. `percentile` takes `p` in `[0, 100]`. Survival paths retain small tail probabilities without subtracting a CDF rounded to one |
+| Special functions | Documented values at poles and branch cuts; invalid arguments can yield NaN. Complex `ln_gamma` is an analytic branch; `LambertW` takes a branch index; scaled tails are preserved near floating-point limits |
+| Exact integer algorithms | 64-bit modular routines use exact wider intermediates; `is_prime` is deterministic for `u64`; factorization uses Pollard–Brent; `checked_lcm` reports overflow |
+| Quadrature | Tanh–sinh handles integrable endpoint singularities; adaptive Gauss–Kronrod supplies an error estimate; `integrate_gk_breakpoints` splits at known discontinuities; `levin_adaptive` targets oscillatory integrals; Simpson and Romberg enforce work bounds |
+| ODE, SDE, roots | Method-specific evaluation or step bounds and typed failures. Stiff deterministic problems have implicit methods. SDE methods include drift-implicit options with Itô or Stratonovich calculus. Brent requires a sign bracket or an endpoint root |
+
+## Callback-Driven Solvers
+
+The `numerical_callback` rule set registers serial, effectful numerical operations through the same manifest and dynamic-call protocol as other operators. Each trailing function argument is a `CallbackRef` registered in the call's `CallCtx`; the bank snapshots its concrete signature on registration.
+
+| Operator | Callback | Result fields |
+| --- | --- | --- |
+| `num_integrate` | `Float[D] -> Float[E]` | `value: Float[D*E]`, `error`, `evaluations`, `converged` |
+| `num_brent` / `num_brent_with_bracket` | `Float[D] -> Float[E]` | `root: Float[D]`, `evaluations`, optional `bracket` |
+| `num_least_squares` | `Tensor<1, Float[D]> -> Tensor<1, Float[E]>` | `x`, `residual_norm`, iteration and evaluation counts, `converged`, `status` |
+| `num_ode_dopri5`, `num_ode_rosenbrock23`, `num_ode_radau5`, `num_ode_bdf` | `(Float[D], Tensor<1, Float[E]>) -> Tensor<1, Float[E/D]>` | `times`, `states`, `evaluations`, `rejected` |
+
+Domain, state, and derivative dimensions are checked against the actual callback signature. An exact zero absolute tolerance is dimension-polymorphic; relative and absolute tolerances are nonnegative and cannot both vanish. ODE state vectors must be nonempty and every derivative must share the same width. `evaluations` counts actual host callback invocations; exhaustion is an explicit `NotReduced` error, and quadrature retains its explicit `converged` result.
+
+```rust
+// Adaptive quadrature with a Rust callback, restoring physical units.
+use rssn::api::*;
+
+let s = Session::new();
+let x = s.sym("x");
+let integrand = s.parse("sin(x)^2").unwrap();
+let cfg = Config::new().numeric(1e-12);
+// Typed adapters accept a Rust closure implementing Sync for parallel panels.
+```
+
+## Highlighted Numerical Coverage
+
+- **Quadrature**: adaptive Gauss–Kronrod with error estimates, tanh–sinh, breakpoint splitting, hp adaptation, Smolyak sparse grids, extrapolation orders 4–20, Filon–Legendre plans, and 1D/2D Levin collocation for oscillatory phases (including stationary points and coupled Bessel oscillators).
+- **Time integration**: explicit RK, implicit Rosenbrock and Radau, BDF, adaptive geometric methods, dense output, events, DAE/DDE adapters, parallel extrapolation, and Parareal time parallelism.
+- **Linear algebra and transforms**: dense/CSR/BSR storage, LU/Cholesky/QR/SVD, Krylov methods with subspace recycling (block Krylov, GCROT, Lanczos), Schur and Sylvester kernels, FFT, DCT/DST, wavelets, and tensor-train cross approximation.
+- **Optimization and inference**: LP/QP/SOCP/SDP, MILP, GLM, time series, survival analysis, MCMC, control and state-space models.
+- **Exact and multiprecision**: `kernels::mp` real balls, cached constants, decimal I/O, verified complex disks, polynomial root clusters, homotopy continuation with certificates, and exact integer algorithms.
+- **Geometry and simulation**: 2D/3D Delaunay meshing, STL/STEP, BSP CSG, graphs and grids, and the `sim` scenario catalog (`sim::scenario::run`).
+
+## Execution Backends
+
+A `Backend` turns a term into a callable function; a `Device` places data, selects arithmetic precision, and launches a program over rows.
+
+| Interface | Implementations |
+| --- | --- |
+| `backend::Backend` | `Interpreter` (always available), shared SSA tape (`TapeFunction`), `CraneliftBackend` (CPU machine code), `TieredBackend` (tape first, background native compilation) |
+| `backend::device::Device` | `cpu`, `cpu-parallel`, and `gpu:wgpu:N` for each usable wgpu adapter (`gpu-wgpu` feature) |
+| `backend::device::DeviceBackend` | Connects the two: upload inputs, launch compiled device program, download outputs |
+
+`backend::current()` uses the innermost thread-local `with_backend` scope, then a process override, then `auto`. The default build enables `jit`, `gpu-wgpu`, and `npy`. `auto` chooses `tiered` on Cranelift-supported hosts and `interpreter` elsewhere, keeping IEEE binary64 semantics for scalar calls. Default tiering starts native compilation at 2,000 evaluations or batch rows; a failed compilation leaves the function on the CPU tape. Use `--no-default-features` for a minimal Rust build.
+
+```rust
+use rssn::backend::device;
+use rssn::backend::tape::Tape;
+use rssn::backend::device::{DeviceError, KernelIr};
+
+fn evaluate(
+    tape: &Tape,
+    columns: &[&[f64]],
+    params: &[f64],
+) -> Result<Vec<Vec<f64>>, DeviceError> {
+    let dev = device::registry()
+        .get("cpu-parallel")
+        .ok_or_else(|| DeviceError::Unsupported("cpu-parallel is unavailable".into()))?;
+    let ir = KernelIr::from_tape(tape)?;
+    device::map_columns(dev.as_ref(), &ir, columns, params)
+}
+```
+
+### Tape, JIT, and LIR
+
+- **Tape IR** lowers terms to a straight-line SSA tape with constant folding, DCE, and structural hashing. It runs over `f64`, dual numbers (forward/reverse autodiff and Hessian-vector products), and outward-rounded intervals. `Tape::eval_columns` processes up to 256-row blocks.
+- **Cranelift JIT** compiles tapes to `fn(inputs, params, out)` cached by structural hash and manifest/target key. `TieredBackend` interprets first and compiles in the background; `unsafe` is confined to the ABI and two call sites.
+- **LIR** is a typed register machine with control flow for native row loops, `device::native`, and Aevia's `@jit` functions.
+
+### Devices, Precision & Launch Fusion
+
+- `DeviceInfo` describes kind, supported `Dtype`s and operations, parallelism, buffer capacity, unified memory, and determinism. `emulated_f64` distinguishes double-single implementations of `F64`; `preferred_dtype` picks `F64` when available and `F32` otherwise.
+- **wgpu** targets `f32` natively and `f64` through double-single arithmetic (`ds.rs`). Source emitters also cover WGSL, GLSL, OpenCL, CUDA, and Metal.
+- **Launch fusion** (`plan.rs`) fuses element-wise chains to cut dispatch overhead and intermediate buffers.
+- **Simulation acceleration**: explicit heat, transport, wave, and FDTD solvers, plus RK4 and Dormand–Prince ensembles, can keep state on a selected GPU. CPU kernels use AVX2/AVX-512, NEON, and runtime-dispatched RISC-V V for stencils, N-body, and particle updates, with deterministic fallbacks.
+- **Adding a device**: implement the `Device` trait (buffer management, compile/launch, capability report) and register it; `build_devices()` describes compiled-in capabilities independently of adapter discovery.
+
+<CardGroup cols={2}>
+  <Card title="Execution Backends Guide" icon="book" href="https://github.com/Apich-Organization/rssn/blob/main/docs/BACKENDS.md">
+    Device contracts, kernel IR, launch fusion, and adding a device.
+  </Card>
+  <Card title="Numerical Contracts Guide" icon="book" href="https://github.com/Apich-Organization/rssn/blob/main/docs/NUMERICS.md">
+    Per-domain input policies, callback solvers, and verification map.
+  </Card>
+  <Card title="Symbolic Reasoning" icon="scale-balanced" href="/projects/rssn/symbolic-reasoning">
+    Proofs, assumptions, and certified integration.
+  </Card>
+  <Card title="rssn Overview" icon="globe" href="/projects/rssn">
+    Back to the project overview.
+  </Card>
+</CardGroup>

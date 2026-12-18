@@ -1,0 +1,155 @@
+---
+title: "Aevia 编译器与运行时架构"
+description: "Aevia 的双 Cargo 工作区、端到端编译管线、.aevi 缓存、Core IR、JIT/GPU/并行执行、RSSN 内核桥与作用域证明系统。"
+---
+
+Aevia 的实现横跨本仓库的两个 Cargo 工作区与同级 `rssn` 仓库，分离语言语义、科学内核、开发工具与包注册表平台。
+
+## 双工作区与 crate 拓扑
+
+根工作区构建编译器、运行时、标准库与开发工具。平台工作区构建包 CLI、注册表服务器、PostgreSQL 存储、Leptos SSR 前端与文档渲染器——仅通过路径依赖共享 `aevia-syntax`、`aevia-doc` 与 `aevia-resolve`，因此 Web 注册表永不链接数值引擎。
+
+```mermaid
+flowchart TD
+    subgraph RSSN["同级仓库：../rssn"]
+        RssnAPI["rssn::api / graph / rules"]
+        RssnKernels["rssn::kernels / sim"]
+        RssnManifest["rssn::kernel manifest + call + lir_jit"]
+    end
+
+    subgraph LangWS["语言工作区（Cargo.toml）"]
+        Dim["aevia-dim"] --> Types["aevia-types"]
+        Syntax["aevia-syntax"] --> Types
+        Bridge["aevia-rssn"] --> Types
+        Types --> IR["aevia-ir"]
+        IR --> Core["aevia-core"]
+        Std["aevia-std（41 模块）"] --> Core
+        Core --> Analysis["aevia-analysis"]
+        Analysis --> LSP["aevia-lsp"]
+        Core --> CLI["aevia-cli（aevia）"]
+        LSP --> CLI
+    end
+
+    subgraph PlatformWS["平台工作区（platform/Cargo.toml）"]
+        RegCore["aevia-registry-core"] --> RegDB["aevia-registry-db"]
+        RegCore --> RegWeb["aevia-registry-web"]
+        RegCore --> RegDocs["aevia-registry-docs"]
+        RegDB --> RegSrv["aevia-registry-server"]
+        RegWeb --> RegSrv
+        RegDocs --> RegSrv
+        RegCore --> Pkg["aevia-pkg"]
+    end
+
+    RssnManifest --> Bridge
+    RssnKernels --> Std
+    RssnAPI --> Core
+```
+
+## 端到端编译管线
+
+所有入口（`aevia run`、`aevia test`、REPL、LSP 与 DAP）都驱动 `aevia-core/src/driver.rs`，因此诊断、模块解析与量纲检查不会分叉。
+
+```mermaid
+flowchart LR
+    Src["UTF-8 源码 + 包上下文"] --> Lex["aevia-syntax：词法 + parse_module"]
+    Lex --> Resolve["aevia-resolve + driver.rs：后序模块图"]
+    Resolve --> Check["aevia-types + aevia-dim：类型、行、形状、DimUnifier"]
+    Check --> Cache["aevia-core/disk_cache.rs：.aevi 缓存（AEVI v5，FNV-1a）"]
+    Check --> Lower["aevia-ir/lower.rs：ANF + 闭包转换 + 尾调用标记"]
+    Lower --> Opt["aevia-ir：BooleanFacts、域与契约遍"]
+    Opt --> EvalIR["aevia-core/eval_ir.rs：槽位帧 IR 求值器 + 蹦床"]
+    Check --> EvalAST["aevia-core/eval.rs：类型化 AST 求值器"]
+    EvalIR --> JIT["aevia-core/jit.rs：LIR 到 Cranelift（@jit 标量）"]
+    EvalIR --> GPU["aevia-core/jit.rs + aevia-rssn/device.rs：wgpu tape 卸载"]
+    EvalIR --> Par["aevia-core/parallel.rs：Rayon worker 副本"]
+```
+
+- **`.aevi` 磁盘缓存**（`crates/aevia-core/src/disk_cache.rs`）通过 `aevia-types/src/persist.rs`（`bincode-next` 3.2）持久化 `CheckedModule` 与 `ModuleInterface`。其 40 字节头部包含魔数 `"AEVI"`、`FORMAT_VERSION = 5`、128 位依赖闭包键、主体长度与 FNV-1a 64 位校验和；名义 `AdtId` 在加载时重新驻留。CI 对 `.aevi` 解码做有界模糊测试。
+- **Core IR**（`crates/aevia-ir`）将类型化 AST 降为管理范式（`Atom`、`Stmt`、`Tail`、`Block`），执行显式闭包转换（`Capture`），标记尾调用以供蹦床执行，并运行保守的 `BooleanFacts` 死分支消除（不重新结合浮点运算）。
+- **原生与并行执行**（`crates/aevia-core/src/{jit,parallel}.rs`）：符合条件的纯 `Float`/`Int`/`Bool` 函数降为 RSSN LIR 并通过 Cranelift 编译（`@jit` 或热调用阈值）；`map_floats` 可生成 `Builder` tape 卸载到 `wgpu`。并行任务在 Rayon 上运行解释器副本，使用可移植闭包，避免共享线程局部 `Rc` 图。
+
+## RSSN 内核桥、标准库与见证验证
+
+Aevia 通过两条接缝把计算机代数、重写规则与重型数值内核委托给 `rssn`：
+
+```mermaid
+flowchart TD
+    AeviaVal["aevia-core::Value + HostWitness"] --> Bridge["aevia-rssn/kernel.rs + value.rs"]
+    Manifest["RSSN Kernel Manifest（BLAKE3 哈希）"] --> Registry["aevia-rssn/registry.rs（OpEntry、OpKey、UnitInfo）"]
+    Registry --> Codegen["aevia-rssn/codegen.rs -> Rssn 模块"]
+    Bridge --> Session["RSSN Session（NodeId、ClassId、规则、单位）"]
+    AeviaStd["aevia-std（41 模块）"] --> DirectKernels["rssn::kernels / rssn::sim"]
+    Session --> HostCB["aevia-core/callback.rs（@op / @rule 回调）"]
+    HostCB --> Witness["aevia-core/host_witness.rs"]
+    Witness --> AeviaVal
+```
+
+- **内核清单与 `OpKey`**：`aevia-rssn/src/registry.rs` 索引 RSSN 清单中的内核算子、重载签名、单位与物理常数。`OpKey` 在类型检查时固定解析出的重载（`aevia-types/src/rssn_resolve.rs`）。
+- **覆盖统计**：算子清单增长到 6,373 个，其中 2,264 个类型化领域条目与 4,109 个动态包装器。精心编写的包装器、由审核覆盖层生成的包装器与从重放调用推断的包装器分别计数；生成的包装器会验证解码结果。
+- **41 个标准库模块**（`crates/aevia-std`）：`calc`、`complex`、`dist`、`fft`、`geom`、`interp`、`linalg`、`npy`、`number`、`ode`、`pde`、`sde`、`sim`、`sparse`、`special`、`stats`、`table` 及内嵌 `.aev` 源，且不耦合到 `aevia-core::Value`。
+- **宿主回调与 `HostWitness`**：`@op` 与 `@rule` 回调通过能力作用域的回调库跨越内核边界。`host_witness.rs` 确保名义构造器身份与张量模式只由受检构造器与张量创建铸造，绝不从原始内核标签推断。
+
+## 作用域证明与运行时保证
+
+- AST 与 Core IR 求值器共享 `aevia-core/src/assumptions.rs` 中的假设作用域。`Prop` 以结构化值携带比较、解析声明与逻辑连接词。函数契约指向真正的符号函数身份，跨别名保持稳定。
+- `prove_report` 将显式绑定的源符号映射为类型化 `Prop` 证明目标。`proof_source.rs` 先查询 `DeductionContext`，再回退到 `rssn::deduction::prove_sparse_poly_sign`（SOS/CAD），失败时返回带最小缺失前提或有理数反例的结构化溯因 `ProofDiagnostic`。
+- **作用域多项式证明**：解释器将带符号条件降为稀疏有理多项式，并在至多 32 个情形覆盖中保留包含极小的合取。有局部前提时先尝试单个全局 SOS 证明；至多四个情形的批次限制同时 CAD 表数量。对相关仿射约束，先验证 `M·M⁻¹ = I` 再代换 `x = M⁻¹y`。在区间与射线上，每个图表有 `x_i = N_i(t_i)/D_i(t_i)`，其中 `N_i, D_i` 为仿射且 `D_i > 0`；检查器测试 `p(x) ∏ D_i^{d_i}` 的张量 Bernstein 系数非负性，并从原始多项式重放每个叶子。RSSN 的 SOS/CAD 处理未定或超预算的图表。
+- **数值 JIT 的域追踪**：JIT 沿比较与分类谓词（`is_finite`）追踪 binary64 类别，再合并入边允许的类别。对每个被跳过的运行时检查，降级会在生成指令处记录所需类别集合；RSSN 从可执行 LIR 验证它。若无法确立要求，Aevia 会带运行时检查重新降级。
+- **`@contract` 义务**随受检声明穿过别名、泛型调用与接口序列化。经验证的 binary64 返回值可为后续原生调用者建立具体入口守卫；机器验证器检查守卫支配性，并可跨链接的标量函数重放返回事实。
+- **符号微积分回调**可将未解析的内层请求留给外层算子。离开作用域的精化携带其前提与原始表达式，数值求值在无法确立前提时使用原始表达式。
+
+## 工具与 IDE 层
+
+`aevia-analysis` 在 `aevia-core` 与 `aevia-types` 之上暴露协议无关的语义层，将 LSP/JSON-RPC 隔离在 `aevia-lsp` 中。
+
+```mermaid
+flowchart LR
+    Core["aevia-core + aevia-types + aevia-syntax"] --> Analysis["aevia-analysis（AnalysisCache、cursor_index、occurrence、actions）"]
+    Analysis --> LSP["aevia-lsp（JSON-RPC stdio 服务器）"]
+    Core --> Lint["aevia-lint（@allow / @warn / @deny / @forbid）"]
+    Syntax["aevia-syntax"] --> Fmt["aevia-fmt"]
+    Syntax --> Doc["aevia-doc"]
+    Core --> Debugger["aevia-core/debugger.rs + aevia-cli/debugger.rs（DAP）"]
+    LSP --> CLI["aevia-cli"]
+    Lint --> CLI
+    Fmt --> CLI
+    Doc --> CLI
+    Debugger --> CLI
+```
+
+- **`aevia-analysis`** 维护 `AnalysisCache` 快照与惰性 `cursor_index` / `occurrence` 表，支持跳转定义、引用、重命名、签名帮助、补全与视口语义 token。
+- **`aevia-lsp`** 通过通道运行独立的读、写与分派线程，使诊断永不阻塞请求；支持未保存的多模块缓冲区覆盖。
+- **`aevia doc`** 将源码作为数据解析而不执行，为本地或缓存包构建独立 HTML 索引。
+
+## 平台与注册表架构
+
+平台工作区（`platform/crates/*`）提供包下载、透明日志、渲染文档与隔离的书本演练场。
+
+```mermaid
+flowchart LR
+    Client["浏览器 / aevia-pkg CLI"] --> Proxy["HTTPS 反向代理"]
+    Proxy --> Server["aevia-registry-server（Axum）"]
+    Server --> DB["PostgreSQL（aevia-registry-db）"]
+    Server --> Archives["持久 tarball 存储"]
+    Server --> Web["aevia-registry-web（Leptos SSR）"]
+    Server --> DocsWorker["docs_queue.rs -> aevia-registry-docs"]
+    Server --> Mounts["只读规范 / 手册 / 标准库挂载"]
+    Server --> Playground["私有 worker -> rootless Podman（无网络、只读根）"]
+```
+
+发布是签名的：发布者签署一条声明，指明包名、版本与归档摘要；读者用 `aevia-pkg verify owner/name@version` 验证同一批字节。透明日志记录发布与密钥事件。演练场只在单独配置的 rootless Podman worker 中执行程序，无网络且根文件系统只读。
+
+<CardGroup cols={2}>
+  <Card title="语言指南" icon="book" href="/zh-Hans/projects/aevia/language">
+    类型、量纲、单位与标准库。
+  </Card>
+  <Card title="工具链与平台" icon="terminal" href="/zh-Hans/projects/aevia/toolchain">
+    CLI、LSP/DAP、包管理器与注册表 API。
+  </Card>
+  <Card title="注册表架构" icon="book" href="https://github.com/Apich-Organization/aevia/blob/main/platform/docs/ARCHITECTURE.md">
+    发布流程、透明日志与沙箱隔离。
+  </Card>
+  <Card title="Aevia 概览" icon="globe" href="/zh-Hans/projects/aevia">
+    返回项目概览。
+  </Card>
+</CardGroup>
