@@ -235,6 +235,11 @@
           "icon": "newspaper"
         },
         {
+          "anchor": "Benchmarks",
+          "href": "https://benchmark.apich.org/",
+          "icon": "gauge-high"
+        },
+        {
           "anchor": "GitHub",
           "href": "https://github.com/Apich-Organization",
           "icon": "github"
@@ -359,6 +364,10 @@
             "href": "https://status.apich.org/"
           },
           {
+            "label": "Benchmarks",
+            "href": "https://benchmark.apich.org/"
+          },
+          {
             "label": "Zulip chat",
             "href": "https://apich.zulipchat.com/"
           },
@@ -386,6 +395,7 @@
       "sameAs": [
         "https://apich.org/",
         "https://docs.apich.org/",
+        "https://benchmark.apich.org/",
         "https://forum.apich.org/",
         "https://opencollective.com/apich-organization",
         "https://github.com/Apich-Organization",
