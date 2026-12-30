@@ -194,6 +194,10 @@ let mut reader: &[u8] = &encoded;
 let decoded: Entity = bincode_next::decode_async(config::standard(), &mut reader).await.unwrap();
 ```
 
+<Warning>
+`decode_async*` 返回的 future 实现了 `Send`，每当异步读取器返回 `Poll::Pending` 时，都可能在另一个 OS 线程上恢复执行。在多线程执行器上，自定义的 `Decode` 或 `serde::Deserialize` 实现不得在任何读取调用期间持有 `!Send` 局部变量或指向 `thread_local!` 存储的引用，否则属于未定义行为。派生实现满足此要求；如需线程亲和状态，请在单线程执行器或 `LocalSet` 上轮询该 future。
+</Warning>
+
 ## 配置参考
 
 | 构造器 | 效果 |

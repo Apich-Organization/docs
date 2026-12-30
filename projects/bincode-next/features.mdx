@@ -194,6 +194,10 @@ let mut reader: &[u8] = &encoded;
 let decoded: Entity = bincode_next::decode_async(config::standard(), &mut reader).await.unwrap();
 ```
 
+<Warning>
+The future returned by `decode_async*` implements `Send` and may resume on a different OS thread whenever the async reader returns `Poll::Pending`. On a multithreaded executor, custom `Decode` or `serde::Deserialize` implementations must not hold `!Send` locals or references to `thread_local!` storage across any read call; doing so is undefined behavior. Derived implementations meet this requirement; if you need thread-affine state, poll the future on a single-threaded executor or a `LocalSet`.
+</Warning>
+
 ## Configuration Reference
 
 | Builder | Effect |
